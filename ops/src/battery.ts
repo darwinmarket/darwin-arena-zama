@@ -110,6 +110,10 @@ async function prepare(players: Player[], unfunded: Player) {
       await (await deployer.sendTransaction({ to: p.address, value: GAS_EACH - bal })).wait();
     }
   }
+  // load-balanced RPC nodes may not see the funding yet: wait until every wallet does
+  for (const p of [...players, unfunded]) {
+    while ((await provider.getBalance(p.address)) < GAS_EACH / 2n) await sleep(3000);
+  }
   log("battery", `gas ok for ${players.length + 1} wallets`);
   const until = Math.floor(Date.now() / 1000) + 30 * 86_400;
   await Promise.all(
