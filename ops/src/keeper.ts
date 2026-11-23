@@ -1,0 +1,135 @@
+/**
+ * Keeper: pushes prices and drives every permissionless lifecycle step of the arena:
+ * draft timeouts, mutation reveal + proof-verified application, settlement, finalisation.
+ * It holds no special power over matches: anyone could run these calls.
+ */
+import type { Contract } from "ethers";
+import { contracts, log, provider, wallet } from "./env";
+import { publicDecrypt } from "./fhe";
+import { fetchPrices } from "./prices";
+
+export const Status = { None: 0, Open: 1, Drafting: 2, Live: 3, Settled: 4, Finalized: 5, Cancelled: 6 } as const;
+
+const PRICE_INTERVAL_ACTIVE = Number(process.env.PRICE_INTERVAL ?? 20); // s, while a match is drafting/live
+const PRICE_INTERVAL_IDLE = Number(process.env.PRICE_INTERVAL_IDLE ?? 300); // s
+const BACKFILL = 30n; // matches re-scanned at startup
+
+export class Keeper {
+  private readonly arena: Contract;
+  private readonly oracle: Contract;
+  private readonly active = new Set<bigint>();
+  private scanned = 0n;
+  private lastPush = 0;
+  private offsets: number[] = [];
+  private settleGrace = 0;
+
+  constructor() {
+    const c = contracts(wallet("keeper"));
+    this.arena = c.arena;
+    this.oracle = c.oracle;
+  }
+
+  async init() {
+    this.offsets = (await this.arena.mutationOffsets()).map(Number);
+    this.settleGrace = Number(await this.arena.settleGrace());
+    const count: bigint = await this.arena.matchCount();
+    this.scanned = count > BACKFILL ? count - BACKFILL : 0n;
+    const rounds: bigint = await this.oracle.roundCount();
+    if (rounds > 0n) {
+      const [, ts] = await this.oracle.latest();
+      this.lastPush = Number(ts);
+    }
+    log("keeper", `ready, ${count} matches so far, oracle rounds ${rounds}`);
+  }
+
+  async tick() {
+    const now = Number((await provider.getBlock("latest"))!.timestamp);
+    const count: bigint = await this.arena.matchCount();
+    for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
+    this.scanned = count;
+
+    let busy = false;
+    const work: bigint[] = [];
+    for (const id of this.active) {
+      const m = await this.arena.getMatch(id);
+      const status = Number(m.status);
+      if (status === Status.Finalized || status === Status.Cancelled) {
+        this.active.delete(id);
+        continue;
+      }
+      if (status === Status.Drafting || status === Status.Live) busy = true;
+      work.push(id);
+    }
+
+    const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
+    if (now - this.lastPush >= interval) await this.pushPrices(now);
+
+    for (const id of work) {
+      try {
+        await this.advance(id, now);
+      } catch (e) {
+        log("keeper", `match ${id}: ${short(e)}`);
+      }
+    }
+  }
+
+  async pushPrices(now: number) {
+    try {
+      const { prices, source } = await fetchPrices();
+      const tx = await this.oracle.pushPrices(prices);
+      await tx.wait();
+      this.lastPush = now;
+      log("keeper", `prices pushed (${source})`);
+    } catch (e) {
+      log("keeper", `price push failed: ${short(e)}`);
+    }
+  }
+
+  /** One lifecycle step per tick and match: keeps transactions sequential and easy to follow. */
+  private async advance(id: bigint, now: number) {
+    const m = await this.arena.getMatch(id);
+    const status = Number(m.status);
+
+    if (status === Status.Drafting && now > Number(m.draftDeadline)) {
+      await (await this.arena.claimDraftTimeout(id)).wait();
+      log("keeper", `match ${id}: draft timeout claimed`);
+      return;
+    }
+
+    if (status === Status.Live) {
+      const start = Number(m.startAt);
+      const revealed = Number(m.mutationsRevealed);
+      const applied = Number(m.mutationsApplied);
+      if (applied < revealed) {
+        const [kindH, assetH] = await this.arena.mutationHandles(id, applied);
+        const { values, proof } = await publicDecrypt([kindH, assetH]);
+        await (await this.arena.applyMutation(id, values[0], values[1], proof)).wait();
+        log("keeper", `match ${id}: mutation ${applied} applied (kind ${values[0]}, asset ${values[1]})`);
+        return;
+      }
+      if (revealed < 3 && now >= start + this.offsets[revealed]) {
+        await (await this.arena.revealMutation(id)).wait();
+        log("keeper", `match ${id}: mutation ${revealed} revealed`);
+        return;
+      }
+      const end = Number(m.endAt);
+      if (now >= end && (applied === 3 || now >= end + this.settleGrace)) {
+        await (await this.arena.settle(id)).wait();
+        log("keeper", `match ${id}: settled`);
+      }
+      return;
+    }
+
+    if (status === Status.Settled) {
+      const [o, sa, sb] = await this.arena.outcomeHandles(id);
+      const { values, proof } = await publicDecrypt([o, sa, sb]);
+      await (await this.arena.finalize(id, values[0], values[1], values[2], proof)).wait();
+      log("keeper", `match ${id}: finalized, outcome ${values[0]}`);
+    }
+  }
+}
+
+export function short(e: unknown): string {
+  const err = e as { shortMessage?: string; reason?: string; message?: string };
+  return (err.shortMessage ?? err.reason ?? err.message ?? String(e)).slice(0, 200);
+}
