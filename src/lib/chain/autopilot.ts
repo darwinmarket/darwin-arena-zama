@@ -173,7 +173,10 @@ export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined,
         }
         setStatus(null);
       } catch (e) {
-        setStatus(`Autopilot retrying: ${((e as Error).message ?? "").slice(0, 80)}`);
+        const msg = (e as Error).message ?? "";
+        // another browser or the keeper did it first: nothing to report
+        if (/WrongStatus|NothingTo|MutationNotDue|TooSoon|AlreadySubmitted|DraftStillOpen/.test(msg)) setStatus(null);
+        else setStatus(`Autopilot retrying: ${msg.slice(0, 80)}`);
       } finally {
         busy.current = false;
       }
