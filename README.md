@@ -99,6 +99,16 @@ What becomes public, and when:
 A SWAP is a deliberate, symmetric information event: after a swap each player holds (and can
 decrypt) the rival's former weight for one asset. It is part of the mutation's design.
 
+### Mint this basket
+
+The winner of a duel can **mint their basket as real confidential tokens**: `BasketMinter` sends
+cWETH, cWBTC, cZAMA, cXAUt, cPENDLE and ctGBP (Zama's Sepolia wrappers and our mirrors) in the
+proportions of the winner's final basket, worth about 10 USD at mint time. Each amount is
+`FHE.mul(encrypted weight, public unit amount)` paid with an ERC-7984 `confidentialTransfer`: the
+composition is never decrypted, not even by the minting. At `finalize`, the arena grants the minter
+ACL on the winner's weights only (never the loser's). The reserves are funded by minting the
+public underlyings and wrapping them into Zama's confidential tokens (`ops: npm run fund-minter`).
+
 ## Fairness and verifiability
 
 - **Randomness**: mutations come from the FHEVM encrypted PRNG, drawn in the transaction that fills
@@ -150,6 +160,7 @@ decrypt) the rival's former weight for one asset. It is part of the mutation's d
 | `contracts/contracts/DarwinArena.sol` | matchmaking, encrypted draft, scoring, mutations, settlement, profiles |
 | `contracts/contracts/ArenaPriceOracle.sol` | round-based price feed with `roundAtOrBefore` |
 | `contracts/contracts/ArenaFaucet.sol` | mint public underlying + wrap to the player |
+| `contracts/contracts/BasketMinter.sol` | winners mint their basket as confidential tokens (FHE amounts) |
 | `contracts/contracts/tokens/` | `ConfidentialTokenWrapper` (OZ ERC-7984 wrapper) and `MintableERC20Mock` |
 | `contracts/test/` | FHEVM-mock test suites + HCU budget |
 | `ops/src/` | keeper, bot, setup, e2e round, on-chain battery, registry verification |
@@ -211,11 +222,6 @@ balances** against the expected payout. Results and fixes are in [FINDINGS.md](F
 
 ## Limitations and next steps
 
-- **Mint the winning basket**: the "Minter" badge is designed for minting a confidential basket of
-  the six wrapped tokens with amounts derived from the *encrypted* weights (`FHE.mul` of an
-  encrypted weight by a public unit amount, paid by `confidentialTransfer` from a vault pre-funded
-  by wrapping the public-mint underlyings). It needs the arena to grant the vault ACL on the
-  winner's weights; not shipped yet.
 - **Oracle**: keeper-fed (trusted for prices). With a Hermes API key the keeper could post Pyth
   updates instead.
 - **Stake size** is public (tables are the matchmaking key); balances and transfers stay encrypted.
