@@ -18,6 +18,9 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "contracts/**",
+      "ops/**",
+      "src/lib/chain/abis.ts",
     ],
   },
 ];

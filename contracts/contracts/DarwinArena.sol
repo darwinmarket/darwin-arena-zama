@@ -292,7 +292,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
 
     // ---------------------------------------------------------------- draft
 
-    /// @notice Submits an encrypted basket: six weights (SOL, JUP, BONK, WIF, JTO, PYTH) in units
+    /// @notice Submits an encrypted basket: six weights (cWETH, cWBTC, cZAMA, cXAUt, cPENDLE, ctGBP) in units
     ///         of 5 %. Validity is checked homomorphically and kept secret: an invalid basket is
     ///         stored as such and loses at settlement, without anyone learning it during the duel.
     function submitBasket(uint256 id, externalEuint8[6] calldata weights, bytes calldata proof) external {
