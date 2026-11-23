@@ -178,7 +178,9 @@ export function Result({
             <PlayerCard player={me} />
             <div className="mt-3 flex items-end justify-between">
               <div>
-                <div className="font-display text-3xl font-bold" style={{ color: finalized ? tone : undefined }}>{pct(outcome.myScore)}</div>
+                <div className="font-display text-3xl font-bold" style={{ color: finalized ? tone : undefined }}>
+                  {finalized || local ? pct(outcome.myScore) : "…"}
+                </div>
                 <div className="text-xs text-white/50">
                   {!finalized ? "Verdict pending" : void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"} vs {rival.name}
                 </div>

@@ -247,11 +247,12 @@ export function Duel({
   // ---------------------------------------------------------------- end of duel
   const ended = useRef(false);
   useEffect(() => {
-    if (!ended.current && Number(match.status) >= MatchStatus.Settled) {
+    // at the bell: the result screen takes over (with this score) while the chain settles
+    if (!ended.current && (Number(match.status) >= MatchStatus.Settled || left === 0)) {
       ended.current = true;
       onEnd({ myScore: my, oppScore: NaN, myBasket });
     }
-  }, [match.status, my, myBasket, onEnd]);
+  }, [match.status, left, my, myBasket, onEnd]);
 
   // ---------------------------------------------------------------- rebalance
   const [editing, setEditing] = useState(false);
