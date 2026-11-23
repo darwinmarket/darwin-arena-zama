@@ -111,6 +111,25 @@ describe("DarwinArena: duel", function () {
   });
 
   describe("mutations", function () {
+    it("are revealed revealLead seconds ahead and only applied at their time", async function () {
+      const id = await startDuel(f, A, B);
+      const due = TIMING.mutationOffsets[0];
+      await at(f, id, due - TIMING.revealLead - 2);
+      await expect(f.arena.revealMutation(id)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");
+      await at(f, id, due - TIMING.revealLead);
+      await expect(f.arena.revealMutation(id)).to.emit(f.arena, "MutationRevealed");
+      const [kindH, assetH] = await f.arena.mutationHandles(id, 0);
+      const res = await fhevm.publicDecrypt([kindH, assetH]);
+      const kind = res.clearValues[kindH] as bigint;
+      const asset = res.clearValues[assetH] as bigint;
+      // known ahead, but not applied before its time
+      await expect(f.arena.applyMutation(id, kind, asset, res.decryptionProof)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");
+      // a player can still rebalance between the announcement and the mutation
+      await rebalance(f, id, f.alice, B);
+      await at(f, id, due);
+      await expect(f.arena.applyMutation(id, kind, asset, res.decryptionProof)).to.emit(f.arena, "MutationApplied");
+    });
+
     it("are hidden until due, then revealed with a verifiable KMS proof", async function () {
       const id = await startDuel(f, A, B);
       await expect(f.arena.revealMutation(id)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");

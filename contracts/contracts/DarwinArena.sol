@@ -76,6 +76,10 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         uint32 freezeSeconds;
         uint32 settleGrace;
         uint32[3] mutationOffsets;
+        /// @dev How long before its scheduled time a mutation can be revealed. The KMS needs about
+        ///      half a minute to publicly decrypt it, so revealing it ahead lets it fire on time;
+        ///      both players see it coming at the same moment (a telegraphed event).
+        uint32 revealLead;
     }
 
     /// @notice Public part of a match.
@@ -145,6 +149,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     uint32 public immutable duelSeconds;
     uint32 public immutable freezeSeconds;
     uint32 public immutable settleGrace;
+    uint32 public immutable revealLead;
     uint32 private immutable _offset0;
     uint32 private immutable _offset1;
     uint32 private immutable _offset2;
@@ -209,6 +214,9 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
             timing_.draftSeconds == 0 ||
             timing_.freezeSeconds == 0 ||
             o[0] == 0 ||
+            timing_.revealLead > o[0] ||
+            o[0] + timing_.revealLead > o[1] ||
+            o[1] + timing_.revealLead > o[2] ||
             o[0] >= o[1] ||
             o[1] >= o[2] ||
             o[2] >= timing_.duelSeconds ||
@@ -223,6 +231,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         duelSeconds = timing_.duelSeconds;
         freezeSeconds = timing_.freezeSeconds;
         settleGrace = timing_.settleGrace;
+        revealLead = timing_.revealLead;
         _offset0 = o[0];
         _offset1 = o[1];
         _offset2 = o[2];
@@ -373,14 +382,14 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         emit Rebalanced(id, msg.sender, m.rebalances[side]);
     }
 
-    /// @notice Once a mutation's time has come, makes its encrypted kind and asset publicly
-    ///         decryptable. Anyone can call it.
+    /// @notice `revealLead` seconds before a mutation's time, makes its encrypted kind and asset
+    ///         publicly decryptable (both players learn it together). Anyone can call it.
     function revealMutation(uint256 id) external {
         Match storage m = _matches[id];
         if (m.status != Status.Live) revert WrongStatus(id, m.status);
         uint8 k = m.mutationsRevealed;
         if (k >= MUTATION_COUNT) revert NothingToReveal(id);
-        if (block.timestamp < m.startAt + mutationOffset(k)) revert MutationNotDue(id, k);
+        if (block.timestamp + revealLead < m.startAt + mutationOffset(k)) revert MutationNotDue(id, k);
         Sealed storage s = _sealed[id];
         FHE.makePubliclyDecryptable(s.mutationKinds[k]);
         FHE.makePubliclyDecryptable(s.mutationAssets[k]);
@@ -403,6 +412,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         FHE.checkSignatures(handles, abi.encode(kind, asset), proof);
 
         uint64 at = m.startAt + mutationOffset(k);
+        if (block.timestamp < at) revert MutationNotDue(id, k);
         _checkpoint(id, oracle.roundAtOrBefore(at));
 
         uint8 a = uint8(asset);

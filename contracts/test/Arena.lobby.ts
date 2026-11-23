@@ -100,7 +100,7 @@ describe("DarwinArena: lobby", function () {
   it("rejects inconsistent timing at deployment", async function () {
     const { ethers } = await import("hardhat");
     const factory = await ethers.getContractFactory("DarwinArena");
-    const bad = { draftSeconds: 60, duelSeconds: 300, freezeSeconds: 30, settleGrace: 60, mutationOffsets: [60, 80, 240] };
+    const bad = { draftSeconds: 60, duelSeconds: 300, freezeSeconds: 30, settleGrace: 60, mutationOffsets: [60, 80, 240], revealLead: 0 };
     await expect(
       factory.deploy(f.deployer.address, f.tokenAddress, await f.oracle.getAddress(), f.treasury.address, [1, 2, 3], bad),
     ).to.be.revertedWithCustomError(factory, "InvalidTiming");

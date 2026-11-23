@@ -21,6 +21,7 @@ export const TIMING = {
   freezeSeconds: 30,
   settleGrace: 120,
   mutationOffsets: [60, 150, 240] as [number, number, number],
+  revealLead: 40,
 };
 export const SCORE_OFFSET = 2n ** 31n;
 /** Pyth feed ids of the six assets (ETH, WBTC, ZAMA, XAUT, PENDLE, GBP vs USD). */
