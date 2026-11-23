@@ -62,7 +62,8 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
 5. **Duel** (5 min): your score is computed live; the rival's stays *Encrypted*. Mutations fire at
    1:00, 2:30 and 4:00 (shown as `?` until then). Rebalance up to twice.
 6. **Result**: the pot was already paid by encrypted transfers at the bell; the outcome and scores
-   are publicly decrypted by the KMS and verified on chain, then ranks update.
+   are publicly decrypted by the KMS and verified on chain, then ranks update. Winners can
+   **Mint this basket** to receive it as real confidential tokens.
    **Verify on Etherscan** shows every step as events on the arena contract.
 
 The keeper and bot must be running for prices, mutations and the bot opponent (see *Operations*).
@@ -215,6 +216,13 @@ npm run dev -- -p 3041                           # front (defaults to Sepolia)
 
 Keys are read from `~/.config/zama/{deployer,keeper,bot}.key` (or `DEPLOYER_KEY`, `KEEPER_KEY`,
 `BOT_KEY`); they are never committed. `RPC_URL` overrides the public RPC.
+
+## Browser end-to-end
+
+`e2e/ui_round.py` (Playwright) plays a full round through the real UI with an injected test wallet:
+connect, faucet, decrypt the balance, join, draft, duel, result. Locally it talks to the hardhat
+node; on Sepolia it goes through `e2e/signer-proxy.mjs`, a local JSON-RPC proxy that signs with a
+test key (`KEY_FILE=~/.config/zama/player.key node e2e/signer-proxy.mjs`).
 
 ## On-chain test battery
 
