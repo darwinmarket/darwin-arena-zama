@@ -10,7 +10,15 @@ const ROLE = process.env.ROLE ?? "all";
 const TICK_MS = Number(process.env.TICK_MS ?? 4000);
 
 async function loop(name: string, actor: { init(): Promise<void>; tick(): Promise<void> }) {
-  await actor.init();
+  for (;;) {
+    try {
+      await actor.init();
+      break;
+    } catch (e) {
+      log(name, `init failed, retrying: ${short(e)}`);
+      await new Promise((r) => setTimeout(r, TICK_MS));
+    }
+  }
   for (;;) {
     try {
       await actor.tick();
