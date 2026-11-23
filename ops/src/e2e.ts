@@ -22,9 +22,9 @@ if (!playerKey) throw new Error("PLAYER_KEY required on sepolia");
 const raw = new Wallet(playerKey, provider);
 const player = raw;
 const me = raw.address;
-const { arena, token } = contracts(player);
+const { arena, token, faucet } = contracts(player);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const ASSETS = ["SOL", "JUP", "BONK", "WIF", "JTO", "PYTH"];
+const ASSETS = ["cWETH", "cWBTC", "cZAMA", "cXAUt", "cPENDLE", "ctGBP"];
 
 async function userDecrypt(handles: string[], contract: string): Promise<bigint[]> {
   const inst = await fhe();
@@ -52,7 +52,7 @@ async function userDecrypt(handles: string[], contract: string): Promise<bigint[
 async function balance(): Promise<number> {
   const h: string = await token.confidentialBalanceOf(me);
   if (/^0x0+$/.test(h)) return 0;
-  const [v] = await userDecrypt([h], ADDRESSES.ConfidentialUSDC);
+  const [v] = await userDecrypt([h], ADDRESSES.StakeToken);
   return Number(v) / 1e6;
 }
 
@@ -64,7 +64,7 @@ async function fastForward(seconds: number) {
 
 log("e2e", `player ${me} on ${NETWORK}`);
 try {
-  await send(token, "faucet");
+  await send(faucet, "claim");
   log("e2e", "faucet claimed");
 } catch {
   log("e2e", "faucet on cooldown");
