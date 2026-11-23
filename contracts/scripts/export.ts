@@ -8,6 +8,8 @@ import { join } from "path";
 const CONTRACTS = ["DarwinArena", "ArenaPriceOracle", "ArenaFaucet"] as const;
 /** ABI-only exports (the deployed instances are Zama's or resolved through the registry). */
 const ABI_ONLY = ["ConfidentialTokenWrapper", "MintableERC20Mock"] as const;
+/** Address-only exports: Sepolia mirrors of mainnet-only confidential tokens. */
+const MIRRORS = ["cWBTC", "cPENDLE"] as const;
 const root = join(__dirname, "..");
 const outDir = join(root, "..", "src", "lib", "chain");
 mkdirSync(outDir, { recursive: true });
@@ -47,6 +49,10 @@ if (existsSync(depRoot)) {
         entry[name] = d.address;
         if (name === "DarwinArena" && d.receipt?.blockNumber) entry.deployBlock = String(d.receipt.blockNumber);
       }
+    }
+    for (const name of MIRRORS) {
+      const f = join(dir, `${name}.json`);
+      if (existsSync(f)) entry[name] = JSON.parse(readFileSync(f, "utf8")).address;
     }
     // Stake token: the arena's `token` constructor argument (Zama's cUSDCMock on Sepolia).
     const arenaFile = join(dir, "DarwinArena.json");
