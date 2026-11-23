@@ -14,6 +14,8 @@ export const TIMING = {
   freezeSeconds: 30,
   settleGrace: 180,
   mutationOffsets: [60, 150, 240],
+  // the KMS needs ~30 s to publicly decrypt a revealed mutation: reveal it 40 s ahead so it fires on time
+  revealLead: Number(process.env.REVEAL_LEAD ?? 40),
 };
 
 /** Zama Protocol confidential token registry ("Wrappers Registry") on Sepolia. */
@@ -93,5 +95,5 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
 };
 
 export default func;
-func.id = "deploy_darwin_arena_v5";
+func.id = "deploy_darwin_arena_v6";
 func.tags = ["DarwinArena"];

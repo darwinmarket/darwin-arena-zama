@@ -78,7 +78,7 @@ async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null>
 }
 
 /** The next overdue duty for this match, if any. */
-export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number): string | null {
+export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number, lead = 0): string | null {
   const s = Number(m.status);
   const g = AUTOPILOT_GRACE;
   if (s === MatchStatus.Drafting && now > Number(m.draftDeadline) + g) return "claimDraftTimeout";
@@ -86,9 +86,10 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
     const start = Number(m.startAt);
     const revealed = Number(m.mutationsRevealed);
     const applied = Number(m.mutationsApplied);
-    // a revealed mutation is applied as soon as the KMS has decrypted it (no extra wait)
-    if (applied < revealed) return "applyMutation";
-    if (revealed < 3 && now >= start + offsets[revealed] + g) return "revealMutation";
+    // a mutation is revealed `lead` seconds ahead (the KMS decrypts it meanwhile) and applied at
+    // its time, with the decryption already in hand
+    if (applied < revealed && now >= start + offsets[applied] + g) return "applyMutation";
+    if (revealed < 3 && now >= start + offsets[revealed] - lead + g) return "revealMutation";
     const end = Number(m.endAt);
     if (now >= end + g && (applied === 3 || now > end + settleGrace)) return "settle";
   }
@@ -97,8 +98,8 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
 }
 
 const DUTY_LABEL: Record<string, string> = {
-  revealMutation: "Revealing the encrypted mutation…",
-  applyMutation: "KMS decrypting the mutation…",
+  revealMutation: "Announcing the next mutation…",
+  applyMutation: "Mutation fires…",
   settle: "Bell: encrypted comparison + payout…",
   finalize: "KMS decrypting the verdict…",
   claimDraftTimeout: "Draft timeout…",
@@ -124,7 +125,11 @@ async function perform(id: bigint, duty: string, m: OnChainMatch) {
  * Runs the overdue duties of `match` from this browser, and plays the practice bot's seat when
  * the bot is one of the players. Returns a short status line for the UI.
  */
-export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined, timing?: { offsets: number[]; grace: number }) {
+export function useAutopilot(
+  id: bigint | null,
+  match: OnChainMatch | undefined,
+  timing?: { offsets: number[]; grace: number; lead: number },
+) {
   const [status, setStatus] = useState<string | null>(null);
   const busy = useRef(false);
   // duties already done from this browser, keyed by the match state they were done in: the match
@@ -161,7 +166,13 @@ export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined,
           }
         }
         // 2. keeper duties first: a due mutation or the bell must not wait behind a price push
-        const duty = overdueDuty(match, now, timing.offsets, timing.grace);
+        // start the KMS decryption of an announced mutation right away (cached for the apply)
+        if (Number(match.mutationsApplied) < Number(match.mutationsRevealed)) {
+          mutationHandles(id, Number(match.mutationsApplied))
+            .then(([kind, asset]) => publicDecrypt([kind, asset]))
+            .catch(() => {});
+        }
+        const duty = overdueDuty(match, now, timing.offsets, timing.grace, timing.lead);
         const key = `${id}:${duty}:${match.status}:${match.mutationsRevealed}:${match.mutationsApplied}`;
         if (duty && sessionClients() && !done.current.has(key)) {
           setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);

@@ -36,6 +36,7 @@ export const outcomeHandles = (id: bigint) =>
 export const mutationOffsets = () => readContract(wagmiConfig, { ...arena, functionName: "mutationOffsets" });
 export const freezeSeconds = () => readContract(wagmiConfig, { ...arena, functionName: "freezeSeconds" });
 export const settleGrace = () => readContract(wagmiConfig, { ...arena, functionName: "settleGrace" });
+export const revealLead = () => readContract(wagmiConfig, { ...arena, functionName: "revealLead" });
 export const balanceHandle = (holder: Hex) =>
   readContract(wagmiConfig, { ...token, functionName: "confidentialBalanceOf", args: [holder] });
 export const isOperator = (holder: Hex) =>
