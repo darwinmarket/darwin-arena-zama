@@ -161,7 +161,7 @@ describe("DarwinArena: settlement", function () {
     const g = fresh;
     await g.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], NEUTRAL);
     const until = (await time.latest()) + 3600;
-    await g.token.mint(g.alice.address, 100n * USDC);
+    await g.faucet.connect(g.alice).claim();
     await g.token.connect(g.alice).setOperator(g.arenaAddress, until);
     await g.token.connect(g.carol).setOperator(g.arenaAddress, until);
     const id = await seat(g, 1, g.alice, g.carol);
@@ -181,7 +181,7 @@ describe("DarwinArena: settlement", function () {
     const g = await deployFixture({ fund: false });
     await g.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], NEUTRAL);
     const until = (await time.latest()) + 3600;
-    for (const p of [g.alice, g.bob]) await g.token.mint(p.address, 100n * USDC);
+    for (const p of [g.alice, g.bob]) await g.faucet.connect(p).claim();
     await g.token.connect(g.alice).setOperator(g.arenaAddress, until);
     // Bob never approves the arena: the ERC-7984 transfer reverts, so he cannot even sit down
     await g.arena.connect(g.alice).joinTable(1);
