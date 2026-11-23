@@ -212,7 +212,7 @@ export function Duel({
       items.push({ t: offsets[applied], text: `Mutation ${applied + 1}/3 is due: decrypting it on chain…`, tone: "mutation" });
     if (left === 0) items.push({ t: duration, text: "Bell! Encrypted comparison and payout on chain…", tone: "info" });
     return items.sort((a, b) => b.t - a.t);
-  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving, offsets]);
+  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Mutation toast when a new one lands on chain
   const [toast, setToast] = useState<Mutation | null>(null);
