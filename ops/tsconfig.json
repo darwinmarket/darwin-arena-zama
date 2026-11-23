@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/**/*", "../src/lib/chain/**/*"]
+  "include": ["src/**/*", "../src/lib/chain/abis.ts", "../src/lib/chain/deployments.json"]
 }

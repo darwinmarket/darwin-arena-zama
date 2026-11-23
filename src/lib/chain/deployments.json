@@ -4,5 +4,11 @@
     "deployBlock": "5",
     "ConfidentialUSDC": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
     "ArenaPriceOracle": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512"
+  },
+  "11155111": {
+    "DarwinArena": "0xe96ff8F486998B9408b90eF10BB9f84f5071A8AE",
+    "deployBlock": "12195890",
+    "ConfidentialUSDC": "0x4166A904AE24536B0c5DEd9C6A5bED4fe939A2cc",
+    "ArenaPriceOracle": "0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765"
   }
 }

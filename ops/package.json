@@ -9,7 +9,8 @@
     "setup": "tsx src/setup.ts",
     "prices": "tsx src/prices.ts",
     "e2e": "tsx src/e2e.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "fund": "tsx src/fund.ts"
   },
   "dependencies": {
     "@fhevm/mock-utils": "0.4.2",
