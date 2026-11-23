@@ -1,47 +1,130 @@
 "use client";
 
-// Étape 4 : SURVIVED / EXTINCT · scores · gain · Claim / Mint / Share / Rematch
-// + aperçu de la carte de partage X (1200x675, générée plus tard en image).
+// Step 4: SURVIVED / EXTINCT. At the bell the contract compares the encrypted scores and pays
+// the pot with encrypted transfers in the same transaction; then the outcome and final scores are
+// publicly decrypted by the KMS and verified on chain (finalize), which updates the ranks.
+// The baskets are never revealed: yours is decrypted locally, the rival's stays a ciphertext.
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel, pct } from "@/components/ui";
-import { OPPONENT, POINTS } from "@/lib/mock";
+import { finalize as finalizeTx, settle as settleTx, type OnChainMatch } from "@/lib/chain/arena";
+import { ADDRESSES, MatchStatus, OUTCOME, addressUrl, scorePercent } from "@/lib/chain/config";
+import { toPlayer, useArenaTiming, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
+import { POINTS } from "@/lib/mock";
 import { useProfile } from "@/lib/store";
 import type { DuelOutcome } from "./Duel";
 
-export function Result({ outcome, stake, onRematch }: { outcome: DuelOutcome; stake: number; onRematch: () => void }) {
+export function Result({
+  matchId,
+  match,
+  outcome: local,
+  stake,
+  onRematch,
+}: {
+  matchId: bigint;
+  match: OnChainMatch;
+  outcome: DuelOutcome | null;
+  stake: number;
+  onRematch: () => void;
+}) {
   const { me } = useProfile();
-  const won = outcome.myScore > outcome.oppScore;
-  const draw = outcome.myScore === outcome.oppScore;
+  const { address } = useWallet();
+  const now = useNow();
+  const { data: timing } = useArenaTiming();
+  const side = match.players[0] === address ? 0 : 1;
+  const rivalAddress = match.players[1 - side];
+  const { data: rivalProfile } = useOnChainProfile(rivalAddress);
+  const rival = toPlayer(rivalAddress, rivalProfile);
+  const status = Number(match.status);
+  const finalized = status === MatchStatus.Finalized;
+  const code = Number(match.outcome);
+  const void_ = finalized && code === OUTCOME.Void;
+  const draw = finalized && code === OUTCOME.Draw;
+  const won = finalized && code === (side === 0 ? OUTCOME.AWins : OUTCOME.BWins);
+  const myScore = finalized ? scorePercent(match.finalScores[side]) : (local?.myScore ?? 0);
+  const oppScore = finalized ? scorePercent(match.finalScores[1 - side]) : NaN;
+  const outcome = { myScore, oppScore, myBasket: local?.myBasket ?? [] };
   const prize = (stake * 2 * 0.95).toFixed(2);
+
+  // Anyone can push the last steps if the keeper is slow: settle, then finalize with the KMS proof.
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const overdue =
+    (status === MatchStatus.Live && now > Number(match.endAt) + 45 && (Number(match.mutationsApplied) === 3 || now > Number(match.endAt) + (timing?.grace ?? 180))) ||
+    status === MatchStatus.Settled;
+  const [settledAt, setSettledAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (status === MatchStatus.Settled && settledAt === null) setSettledAt(now);
+  }, [status, settledAt, now]);
+  const canNudge = overdue && (status === MatchStatus.Live || (settledAt !== null && now - settledAt > 30));
+  const nudge = async () => {
+    setError(null);
+    try {
+      if (status === MatchStatus.Live) {
+        setBusy("Settling: encrypted comparison + encrypted payouts…");
+        await settleTx(matchId);
+      } else {
+        setBusy("Public decryption by the KMS, then on-chain proof check…");
+        await finalizeTx(matchId);
+      }
+    } catch (e) {
+      setError((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <div className="space-y-5">
       <div className="rounded-3xl bg-neutral-900 py-10 text-center">
-        <div className={`text-7xl font-black italic ${won ? "text-green-400" : draw ? "text-amber-400" : "text-red-400"}`}>
-          {draw ? "DRAW" : won ? "SURVIVED" : "EXTINCT"}
-        </div>
-        <div className="mt-3 text-2xl font-black">
-          {pct(outcome.myScore)} <span className="text-base text-neutral-400">vs</span> {pct(outcome.oppScore)}
-        </div>
-        <div className="mt-2 text-neutral-400">
-          {draw ? (
-            "Stake refunded"
-          ) : (
-            <span className="flex justify-center gap-4">
-              <span>{won ? `+${prize}` : `-${stake}`} USDC</span>
-              <span>{won ? `+${POINTS.win}` : POINTS.loss} PTS</span>
-            </span>
-          )}
-        </div>
+        {!finalized ? (
+          <>
+            <div className="text-5xl font-black italic text-amber-400">
+              {status === MatchStatus.Settled ? "DECRYPTING THE VERDICT" : "THE BELL RANG"}
+            </div>
+            <p className="mx-auto mt-3 max-w-xl text-sm text-neutral-400">
+              {status === MatchStatus.Settled
+                ? "The winner was chosen by an encrypted comparison and the pot already moved as encrypted transfers. The KMS is now publicly decrypting the outcome; the proof is checked on chain."
+                : "Waiting for the settlement transaction: final checkpoint at the last oracle round before the bell, encrypted comparison, encrypted payouts."}
+            </p>
+            {canNudge && (
+              <button onClick={nudge} disabled={busy !== null} className="mt-4 rounded-2xl bg-amber-500 px-5 py-2 font-black uppercase text-black disabled:opacity-50">
+                {busy ?? (status === MatchStatus.Live ? "Settle now" : "Finalize now")}
+              </button>
+            )}
+            {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+          </>
+        ) : (
+          <>
+            <div className={`text-7xl font-black italic ${won ? "text-green-400" : draw || void_ ? "text-amber-400" : "text-red-400"}`}>
+              {void_ ? "VOID" : draw ? "DRAW" : won ? "SURVIVED" : "EXTINCT"}
+            </div>
+            <div className="mt-3 text-2xl font-black">
+              {pct(outcome.myScore)} <span className="text-base text-neutral-400">vs</span> {pct(outcome.oppScore)}
+            </div>
+            <div className="mt-2 text-neutral-400">
+              {void_ ? (
+                "A seat was not funded: everyone got back exactly what they paid"
+              ) : draw ? (
+                "Stake refunded"
+              ) : (
+                <span className="flex justify-center gap-4">
+                  <span>{won ? `+${prize}` : `-${stake}`} cUSDC (encrypted transfer)</span>
+                  <span>{won ? `+${POINTS.win}` : POINTS.loss} PTS</span>
+                </span>
+              )}
+            </div>
+            {match.forfeit && <div className="mt-1 text-xs text-neutral-500">Decided by forfeit: a basket was missing at the end of the draft.</div>}
+          </>
+        )}
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
         <Panel title="Actions">
           <div className="grid grid-cols-2 gap-3">
-            {won && <Action label="Claim" primary />}
-            <Action label="Mint this basket" />
-            <Action label="Share on X" />
+            <Verify matchId={matchId} />
+            <Action label="Share on X" onClick={() => shareOnX(won, outcome.myScore)} />
             <Action label="Rematch" onClick={onRematch} />
             <Link href="/menu" className="col-span-2 rounded-2xl bg-neutral-800 py-3 text-center font-black uppercase">
               Back to dashboard
@@ -58,7 +141,7 @@ export function Result({ outcome, stake, onRematch }: { outcome: DuelOutcome; st
               <div>
                 <div className="text-3xl font-black">{pct(outcome.myScore)}</div>
                 <div className="text-xs text-neutral-400">
-                  {won ? "Survived" : "Extinct"} vs {OPPONENT.name}
+                  {won ? "Survived" : "Extinct"} vs {rival.name}
                 </div>
               </div>
               <div className="text-right text-xs text-neutral-400">
@@ -75,6 +158,23 @@ export function Result({ outcome, stake, onRematch }: { outcome: DuelOutcome; st
         </Panel>
       </div>
     </div>
+  );
+}
+
+function shareOnX(won: boolean, score: number) {
+  const text = `${won ? "Survived" : "Went extinct in"} a confidential basket duel on Darwin Arena (${pct(score)}). Baskets encrypted with @zama_fhe FHE, nobody saw my weights.`;
+  window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}`, "_blank");
+}
+
+/** Verification: every step is a public transaction on the arena contract. */
+function Verify({ matchId }: { matchId: bigint }) {
+  const url = addressUrl(ADDRESSES.DarwinArena);
+  return url ? (
+    <a href={`${url}#events`} target="_blank" rel="noreferrer" className="rounded-2xl bg-neutral-800 py-3 text-center font-black uppercase" title={`Match #${matchId}: MutationApplied, MatchSettled and MatchFinalized events carry the KMS-verified values`}>
+      Verify on Etherscan
+    </a>
+  ) : (
+    <span className="rounded-2xl bg-neutral-800 py-3 text-center font-black uppercase text-white/40">Local chain</span>
   );
 }
 
