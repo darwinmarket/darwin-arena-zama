@@ -22,9 +22,10 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0x756d82c363a1995fEC2C7Ace08800647e690DAf3`](https://sepolia.etherscan.io/address/0x756d82c363a1995fEC2C7Ace08800647e690DAf3) | the game |
+| `DarwinArena` | [`0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB`](https://sepolia.etherscan.io/address/0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB) | the game |
 | `ArenaPriceOracle` | [`0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765`](https://sepolia.etherscan.io/address/0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765) | round-based price feed |
 | `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
+| `BasketMinter` | [`0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390`](https://sepolia.etherscan.io/address/0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -172,13 +173,14 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
 ### Tests
 
 ```bash
-cd contracts && npm install && npx hardhat test     # 79 passing
+cd contracts && npm install && npx hardhat test     # 86 passing
 ```
 
 Suites: lobby, encrypted draft validity matrix and ACL isolation, homomorphic scoring, leader
 beacon, each mutation, rebalances (valid, invalid, frozen, limit, pending mutation), draft timeouts,
 cancellations, payouts and fees on every table, draws, invalid drafts, unfunded seats (void),
-`finalize` proofs (forged values rejected), ranks and streaks, faucet/wrapper behaviour.
+`finalize` proofs (forged values rejected), ranks and streaks, faucet/wrapper behaviour, basket
+minting (proportional encrypted amounts, winner-only, once, minter ACL limited to the winner).
 
 HCU budget (worst cases, limits 20M global / 5M depth per transaction):
 
@@ -203,8 +205,9 @@ NEXT_PUBLIC_CHAIN=localhost npm run dev -- -p 3041                   # front (re
 ### Sepolia
 
 ```bash
-cd contracts && KEEPER_ADDRESS=<keeper> npm run deploy:sepolia && npx hardhat deploy --network sepolia --tags Mirrors && npm run export
+cd contracts && KEEPER_ADDRESS=<keeper> npm run deploy:sepolia      # arena, faucet, oracle, mirrors, minter
 cd ops && NETWORK=sepolia npm run setup          # gas for keeper + bot, oracle updater, bot bankroll
+NETWORK=sepolia npm run fund-minter              # minter reserves: mint underlyings + wrap
 NETWORK=sepolia npm run keeper                   # keeper + bot (ROLE=keeper or ROLE=bot to split)
 NETWORK=sepolia npm run verify-assets            # registry checks
 npm run dev -- -p 3041                           # front (defaults to Sepolia)
