@@ -53,9 +53,9 @@ export const BADGES: Badge[] = [
   { id: "sniper", name: "Sniper", condition: "Win by less than 0.1%", icon: "🔭", progress: 0, goal: 1 },
   { id: "early", name: "Early Adopter", condition: "Play during Season 1", icon: "🌱", progress: 1, goal: 1 },
   { id: "diamond", name: "Diamond Hands", condition: "Win without rebalancing", icon: "💎", progress: 3, goal: 5 },
-  { id: "sol-maxi", name: "SOL Maxi", condition: "Win with SOL above 50%", icon: "☀️", progress: 0, goal: 1 },
-  { id: "memelord", name: "Memelord", condition: "Win with memes above 50%", icon: "🐶", progress: 0, goal: 1 },
-  { id: "bluechip", name: "Bluechip", condition: "Win 5 duels with SOL+JUP only", icon: "🔵", progress: 2, goal: 5 },
+  { id: "sol-maxi", name: "ETH Maxi", condition: "Win with cWETH above 50%", icon: "☀️", progress: 0, goal: 1 },
+  { id: "memelord", name: "Zama Maxi", condition: "Win with cZAMA above 50%", icon: "🐶", progress: 0, goal: 1 },
+  { id: "bluechip", name: "Bluechip", condition: "Win 5 duels with cWETH+cWBTC only", icon: "🔵", progress: 2, goal: 5 },
   { id: "flawless", name: "Flawless", condition: "5-0 series", icon: "✨", progress: 0, goal: 1 },
   { id: "night-owl", name: "Night Owl", condition: "Win 10 duels after midnight", icon: "🦉", progress: 4, goal: 10 },
   { id: "social", name: "Social", condition: "Share 10 result cards", icon: "📣", progress: 2, goal: 10 },
@@ -102,28 +102,29 @@ const b = (...legs: [string, number][]) => legs.map(([symbol, weight]) => ({ sym
 
 export const MATCHES: Record<string, Match[]> = {
   me: [
-    { id: "m1", result: "VICTORY", myScore: 4.2, oppScore: 1.1, stake: 5, date: "19 NOV", opponent: "Teknique", basket: b(["SOL", 50], ["JUP", 30], ["BONK", 20]) },
-    { id: "m2", result: "DEFEAT", myScore: -1.3, oppScore: 2.5, stake: 5, date: "18 NOV", opponent: "0x9f…a1", basket: b(["WIF", 60], ["BONK", 40]) },
-    { id: "m3", result: "VICTORY", myScore: 3.0, oppScore: 0.4, stake: 1, date: "18 NOV", opponent: "kaito", basket: b(["SOL", 100]) },
-    { id: "m4", result: "DRAW", myScore: 1.4, oppScore: 1.4, stake: 20, date: "17 NOV", opponent: "Teknique", basket: b(["SOL", 40], ["JTO", 30], ["PYTH", 30]) },
-    { id: "m5", result: "VICTORY", myScore: 2.0, oppScore: -0.6, stake: 5, date: "16 NOV", opponent: "degen.sol", basket: b(["JUP", 50], ["JTO", 50]) },
+    { id: "m1", result: "VICTORY", myScore: 4.2, oppScore: 1.1, stake: 5, date: "19 NOV", opponent: "Teknique", basket: b(["cWETH", 50], ["cWBTC", 30], ["cZAMA", 20]) },
+    { id: "m2", result: "DEFEAT", myScore: -1.3, oppScore: 2.5, stake: 5, date: "18 NOV", opponent: "0x9f…a1", basket: b(["cPENDLE", 60], ["cZAMA", 40]) },
+    { id: "m3", result: "VICTORY", myScore: 3.0, oppScore: 0.4, stake: 1, date: "18 NOV", opponent: "kaito", basket: b(["cWETH", 100]) },
+    { id: "m4", result: "DRAW", myScore: 1.4, oppScore: 1.4, stake: 20, date: "17 NOV", opponent: "Teknique", basket: b(["cWETH", 40], ["cXAUt", 30], ["ctGBP", 30]) },
+    { id: "m5", result: "VICTORY", myScore: 2.0, oppScore: -0.6, stake: 5, date: "16 NOV", opponent: "degen.sol", basket: b(["cWBTC", 50], ["cXAUt", 50]) },
   ],
   opp: [
-    { id: "o1", result: "VICTORY", myScore: 3.0, oppScore: 1.7, stake: 5, date: "19 NOV", opponent: "lune", basket: b(["BONK", 70], ["WIF", 30]) },
-    { id: "o2", result: "VICTORY", myScore: 1.2, oppScore: 0.2, stake: 5, date: "18 NOV", opponent: "kaito", basket: b(["SOL", 60], ["JUP", 40]) },
-    { id: "o3", result: "DEFEAT", myScore: -2.4, oppScore: 0.4, stake: 1, date: "17 NOV", opponent: "tom.sol", basket: b(["WIF", 100]) },
-    { id: "o4", result: "VICTORY", myScore: 4.0, oppScore: 2.1, stake: 20, date: "17 NOV", opponent: "0x3c…e2", basket: b(["SOL", 50], ["BONK", 50]) },
-    { id: "o5", result: "DEFEAT", myScore: 0.8, oppScore: 1.9, stake: 5, date: "15 NOV", opponent: "degen.sol", basket: b(["PYTH", 100]) },
+    { id: "o1", result: "VICTORY", myScore: 3.0, oppScore: 1.7, stake: 5, date: "19 NOV", opponent: "lune", basket: b(["cZAMA", 70], ["cPENDLE", 30]) },
+    { id: "o2", result: "VICTORY", myScore: 1.2, oppScore: 0.2, stake: 5, date: "18 NOV", opponent: "kaito", basket: b(["cWETH", 60], ["cWBTC", 40]) },
+    { id: "o3", result: "DEFEAT", myScore: -2.4, oppScore: 0.4, stake: 1, date: "17 NOV", opponent: "tom.sol", basket: b(["cPENDLE", 100]) },
+    { id: "o4", result: "VICTORY", myScore: 4.0, oppScore: 2.1, stake: 20, date: "17 NOV", opponent: "0x3c…e2", basket: b(["cWETH", 50], ["cZAMA", 50]) },
+    { id: "o5", result: "DEFEAT", myScore: 0.8, oppScore: 1.9, stake: 5, date: "15 NOV", opponent: "degen.sol", basket: b(["ctGBP", 100]) },
   ],
 };
 
+// Reference prices for first paint; live prices come from the market feed (lib/chain/hooks.ts).
 export const ASSETS: Asset[] = [
-  { symbol: "SOL", name: "Solana", creature: "🐉", price: 184.2, change24h: 2.1 },
-  { symbol: "JUP", name: "Jupiter", creature: "🦁", price: 0.92, change24h: -1.4 },
-  { symbol: "BONK", name: "Bonk", creature: "🐕", price: 0.000021, change24h: 5.3 },
-  { symbol: "WIF", name: "dogwifhat", creature: "🐶", price: 1.87, change24h: -3.2 },
-  { symbol: "JTO", name: "Jito", creature: "🦊", price: 2.41, change24h: 0.7 },
-  { symbol: "PYTH", name: "Pyth", creature: "🦉", price: 0.31, change24h: 1.2 },
+  { symbol: "cWETH", name: "Confidential WETH", creature: "🐉", price: 1722, change24h: 1.4 },
+  { symbol: "cWBTC", name: "Confidential WBTC", creature: "🦁", price: 61400, change24h: 0.8 },
+  { symbol: "cZAMA", name: "Confidential ZAMA", creature: "🦓", price: 0.0597, change24h: 4.2 },
+  { symbol: "cXAUt", name: "Confidential XAUt", creature: "🦚", price: 3612, change24h: 0.3 },
+  { symbol: "cPENDLE", name: "Confidential PENDLE", creature: "🦊", price: 1.31, change24h: -2.1 },
+  { symbol: "ctGBP", name: "Confidential tGBP", creature: "🦉", price: 1.18, change24h: -0.1 },
 ];
 
 export const STAKES = [1, 5, 20]; // USDC
@@ -132,7 +133,7 @@ export const DRAFT_SECONDS = 60;
 export const MAX_REBALANCES = 2;
 
 export const MUTATIONS: Mutation[] = [
-  { at: 60, kind: "DOUBLE", symbol: "BONK", label: "BONK weight x2" },
-  { at: 150, kind: "FREEZE", symbol: "SOL", label: "SOL frozen for 30s" },
-  { at: 240, kind: "SWAP", symbol: "JUP", label: "Players swap JUP" },
+  { at: 60, kind: "DOUBLE", symbol: "cZAMA", label: "cZAMA weight x2" },
+  { at: 150, kind: "FREEZE", symbol: "cWETH", label: "cWETH frozen for 30s" },
+  { at: 240, kind: "SWAP", symbol: "cWBTC", label: "Players swap cWBTC" },
 ];
