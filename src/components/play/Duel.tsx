@@ -13,7 +13,7 @@ import { GameTimer, TimeDrain, fmtClock } from "@/components/game/GameTimer";
 import { RankEmblem } from "@/components/game/emblems";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { Panel, pct } from "@/components/ui";
-import { leadHandle, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch } from "@/lib/chain/arena";
+import { leadHandle, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR } from "@/lib/chain/config";
 import { publicDecrypt } from "@/lib/chain/fhe";
 import {
@@ -236,7 +236,7 @@ export function Duel({
     try {
       await rebalanceTx(matchId, address, toWeights(legs));
     } catch (e) {
-      alert((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+      alert(friendlyError(e));
     } finally {
       setRebalancing(null);
     }

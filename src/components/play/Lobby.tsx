@@ -8,7 +8,7 @@ import type { IconType } from "react-icons";
 import { GiCrossedSwords, GiCrown, GiSprout } from "react-icons/gi";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel } from "@/components/ui";
-import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch } from "@/lib/chain/arena";
+import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { MatchStatus } from "@/lib/chain/config";
 import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { STAKES } from "@/lib/mock";
@@ -83,7 +83,7 @@ export function Lobby({
       const id = await joinTable(STAKES.indexOf(stake));
       onJoined(id);
     } catch (e) {
-      setError((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setPending(null);
     }
@@ -95,7 +95,7 @@ export function Lobby({
       await cancelMatch(id);
       onCancelled();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setPending(null);
     }
