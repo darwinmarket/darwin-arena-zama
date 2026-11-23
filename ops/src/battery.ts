@@ -265,11 +265,15 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
     const wanted = [sc.rebalanceA ? A : null, sc.rebalanceB ? B : null].filter(Boolean) as Player[];
     const done = new Set<Player>();
     const deadline = Date.now() + 25 * 60_000;
+    let final: Awaited<ReturnType<typeof A.arena.getMatch>> | undefined;
     for (;;) {
       if (Date.now() > deadline) throw new Error("timeout waiting for finalization");
       const m = await A.arena.getMatch(id);
       const status = Number(m.status);
-      if (status === Status.Finalized) break;
+      if (status === Status.Finalized) {
+        final = m; // outcome read from the same view that shows Finalized (no stale re-read)
+        break;
+      }
       if (status === Status.Live && wanted.length) {
         const now = Number((await provider.getBlock("latest"))!.timestamp);
         const start = Number(m.startAt);
@@ -292,7 +296,7 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
       await sleep(6000);
     }
 
-    const m = await A.arena.getMatch(id);
+    const m = final!;
     const outcome = Number(m.outcome);
     res.outcome = OUTCOMES[outcome];
     res.scoreA = (Number(m.finalScores[0]) - 2 ** 31) / 200_000;
