@@ -29,16 +29,16 @@ describe("DarwinArena: encrypted draft", function () {
 
   describe("validity is checked homomorphically", function () {
     const cases: [string, number[], boolean][] = [
-      ["3 legs 50/30/20", basket({ SOL: 10, JUP: 6, BONK: 4 }), true],
-      ["4 legs 25 each", basket({ SOL: 5, JUP: 5, WIF: 5, PYTH: 5 }), true],
-      ["5 legs", basket({ SOL: 4, JUP: 4, BONK: 4, WIF: 4, JTO: 4 }), true],
-      ["5 legs uneven 5 % steps", basket({ SOL: 12, JUP: 1, BONK: 1, WIF: 1, JTO: 5 }), true],
-      ["2 legs (too few)", basket({ SOL: 10, BONK: 10 }), false],
-      ["1 leg at 100 %", basket({ SOL: 20 }), false],
+      ["3 legs 50/30/20", basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }), true],
+      ["4 legs 25 each", basket({ cWETH: 5, cWBTC: 5, cPENDLE: 5, ctGBP: 5 }), true],
+      ["5 legs", basket({ cWETH: 4, cWBTC: 4, cZAMA: 4, cPENDLE: 4, cXAUt: 4 }), true],
+      ["5 legs uneven 5 % steps", basket({ cWETH: 12, cWBTC: 1, cZAMA: 1, cPENDLE: 1, cXAUt: 5 }), true],
+      ["2 legs (too few)", basket({ cWETH: 10, cZAMA: 10 }), false],
+      ["1 leg at 100 %", basket({ cWETH: 20 }), false],
       ["6 legs (too many)", [5, 3, 3, 3, 3, 3], false],
-      ["sum 95 %", basket({ SOL: 9, JUP: 6, BONK: 4 }), false],
-      ["sum 105 %", basket({ SOL: 11, JUP: 6, BONK: 4 }), false],
-      ["single weight above 100 %", basket({ SOL: 21, JUP: 1, BONK: 1 }), false],
+      ["sum 95 %", basket({ cWETH: 9, cWBTC: 6, cZAMA: 4 }), false],
+      ["sum 105 %", basket({ cWETH: 11, cWBTC: 6, cZAMA: 4 }), false],
+      ["single weight above 100 %", basket({ cWETH: 21, cWBTC: 1, cZAMA: 1 }), false],
       ["8-bit overflow attempt (255 + 21 = 276)", [255, 21, 0, 0, 0, 0], false],
       ["all zero", [0, 0, 0, 0, 0, 0], false],
     ];
@@ -56,7 +56,7 @@ describe("DarwinArena: encrypted draft", function () {
 
   it("the rival cannot decrypt a basket, nor its validity flag", async function () {
     const id = await seat(f);
-    await submit(f, id, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }));
+    await submit(f, id, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
     const [h0] = await f.arena.weightHandles(id, f.alice.address);
     await expect(fhevm.userDecryptEuint(FhevmType.euint32, h0, f.arenaAddress, f.bob)).to.be.rejected;
     const v = await f.arena.validityHandle(id, f.alice.address);
@@ -66,9 +66,9 @@ describe("DarwinArena: encrypted draft", function () {
 
   it("the duel starts when both baskets are in", async function () {
     const id = await seat(f);
-    await submit(f, id, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }));
+    await submit(f, id, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
     expect((await f.arena.getMatch(id)).status).to.eq(Status.Drafting);
-    await expect(submit(f, id, f.bob, basket({ WIF: 10, JTO: 5, PYTH: 5 }))).to.emit(f.arena, "DuelStarted");
+    await expect(submit(f, id, f.bob, basket({ cPENDLE: 10, cXAUt: 5, ctGBP: 5 }))).to.emit(f.arena, "DuelStarted");
     const m = await f.arena.getMatch(id);
     expect(m.status).to.eq(Status.Live);
     expect(m.endAt - m.startAt).to.eq(BigInt(TIMING.duelSeconds));
@@ -77,17 +77,17 @@ describe("DarwinArena: encrypted draft", function () {
 
   it("rejects outsiders, double submissions and late baskets", async function () {
     const id = await seat(f);
-    await expect(submit(f, id, f.carol, basket({ SOL: 10, JUP: 6, BONK: 4 }))).to.be.revertedWithCustomError(
+    await expect(submit(f, id, f.carol, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }))).to.be.revertedWithCustomError(
       f.arena,
       "NotPlayer",
     );
-    await submit(f, id, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }));
-    await expect(submit(f, id, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }))).to.be.revertedWithCustomError(
+    await submit(f, id, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
+    await expect(submit(f, id, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }))).to.be.revertedWithCustomError(
       f.arena,
       "AlreadySubmitted",
     );
     await time.increase(TIMING.draftSeconds + 1);
-    await expect(submit(f, id, f.bob, basket({ SOL: 10, JUP: 6, BONK: 4 }))).to.be.revertedWithCustomError(
+    await expect(submit(f, id, f.bob, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }))).to.be.revertedWithCustomError(
       f.arena,
       "DraftClosed",
     );
@@ -95,13 +95,13 @@ describe("DarwinArena: encrypted draft", function () {
 
   it("an input proof is bound to its sender: replaying another player's ciphertext fails", async function () {
     const id = await seat(f);
-    const { handles, proof } = await encryptBasket(f, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }));
+    const { handles, proof } = await encryptBasket(f, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
     await expect(f.arena.connect(f.bob).submitBasket(id, handles, proof)).to.be.reverted;
   });
 
   it("cannot submit before the match is filled", async function () {
     await f.arena.connect(f.alice).joinTable(1);
-    await expect(submit(f, 1n, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }))).to.be.revertedWithCustomError(
+    await expect(submit(f, 1n, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }))).to.be.revertedWithCustomError(
       f.arena,
       "WrongStatus",
     );
@@ -115,7 +115,7 @@ describe("DarwinArena: encrypted draft", function () {
 
     it("the absent player forfeits: winner takes the pot, fee to treasury", async function () {
       const id = await seat(f);
-      await submit(f, id, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }));
+      await submit(f, id, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
       await time.increase(TIMING.draftSeconds + 1);
       await expect(f.arena.connect(f.carol).claimDraftTimeout(id)).to.emit(f.arena, "MatchSettled");
       expect((await f.arena.getMatch(id)).forfeit).to.eq(true);
@@ -132,7 +132,7 @@ describe("DarwinArena: encrypted draft", function () {
 
     it("works the other way round", async function () {
       const id = await seat(f);
-      await submit(f, id, f.bob, basket({ SOL: 10, JUP: 6, BONK: 4 }));
+      await submit(f, id, f.bob, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
       await time.increase(TIMING.draftSeconds + 1);
       await f.arena.claimDraftTimeout(id);
       expect((await finalize(f, id)).outcome).to.eq(Outcome.BWins);
@@ -152,8 +152,8 @@ describe("DarwinArena: encrypted draft", function () {
 
     it("cannot be claimed once the duel is live", async function () {
       const id = await seat(f);
-      await submit(f, id, f.alice, basket({ SOL: 10, JUP: 6, BONK: 4 }));
-      await submit(f, id, f.bob, basket({ SOL: 10, JUP: 6, BONK: 4 }));
+      await submit(f, id, f.alice, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
+      await submit(f, id, f.bob, basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }));
       await time.increase(TIMING.draftSeconds + 1);
       await expect(f.arena.claimDraftTimeout(id)).to.be.revertedWithCustomError(f.arena, "WrongStatus");
     });
