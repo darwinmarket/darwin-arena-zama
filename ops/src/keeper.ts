@@ -67,14 +67,20 @@ export class Keeper {
     const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
     if (now - this.lastPush >= interval) await this.pushPrices(now);
 
-    for (const id of work) {
-      try {
-        await this.advance(id, now);
-      } catch (e) {
-        this.signer.reset();
-        log("keeper", `match ${id}: ${short(e)}`);
-      }
-    }
+    // Matches advance in parallel: the nonce manager hands out nonces in order, receipts are
+    // awaited concurrently, so many simultaneous duels do not queue behind each other.
+    let failed = false;
+    await Promise.all(
+      work.map(async (id) => {
+        try {
+          await this.advance(id, now);
+        } catch (e) {
+          failed = true;
+          log("keeper", `match ${id}: ${short(e)}`);
+        }
+      }),
+    );
+    if (failed) this.signer.reset();
   }
 
   async pushPrices(now: number) {
