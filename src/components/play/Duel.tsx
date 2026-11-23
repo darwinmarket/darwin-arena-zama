@@ -123,7 +123,8 @@ export function Duel({
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
   // A rebalance must land before the next mutation's scheduled time (the contract rejects it while
   // a due mutation is unapplied); leave room for encryption + a Sepolia block or two.
-  const REBALANCE_GUARD = 18;
+  // Measured on Sepolia: a rebalance is mined about one block (12 s) after it is signed.
+  const REBALANCE_GUARD = 12;
   const nextMutationAt = applied < 3 ? startAt + offsets[applied] : Infinity;
   const pendingMutation = applied < 3 && now >= nextMutationAt - REBALANCE_GUARD;
   const mutationResolving = applied < 3 && now >= nextMutationAt;
@@ -257,6 +258,11 @@ export function Duel({
     try {
       await rebalanceTx(matchId, address, toWeights(legs));
     } catch (e) {
+      // signed too late: the mutation became due first. Keep the basket and send it right after.
+      if (/MutationPending/.test(String((e as Error).message ?? "")) || friendlyError(e) === "A mutation is resolving on chain, try again in a few seconds") {
+        setQueued(legs);
+        return;
+      }
       setRebalanceError(friendlyError(e));
     } finally {
       setRebalancing(null);
