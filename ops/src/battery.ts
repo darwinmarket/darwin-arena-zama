@@ -20,6 +20,7 @@ import { Contract, HDNodeWallet, Mnemonic, NonceManager, Wallet, formatEther, pa
 import { ADDRESSES, NETWORK, contracts, log, provider, send, stakeUnderlying, wallet } from "./env";
 import { encryptWeights, fhe } from "./fhe";
 import { randomBasket } from "./bot";
+import { uniqueHandles } from "./handles";
 import { BasketMinterAbi } from "../../src/lib/chain/abis";
 import { Status } from "./keeper";
 
@@ -34,6 +35,9 @@ const OUTCOMES = ["DRAW", "A_WINS", "B_WINS", "VOID"];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- players
+
+/** Leaderboard-friendly handles, stable per HD index (seeded by network). */
+const HANDLES = uniqueHandles(64, NETWORK === "sepolia" ? 1 : 1000);
 
 function mnemonic(): Mnemonic {
   const dir = join(homedir(), ".config", "zama");
@@ -138,7 +142,7 @@ async function prepare(players: Player[], unfunded: Player) {
       await send(usdc, "mint", p.address, BANKROLL);
       await send(usdc, "approve", ADDRESSES.StakeToken, BANKROLL);
       await send(p.token, "wrap", p.address, BANKROLL);
-      await send(p.arena, "setName", `battery-${p.i}`);
+      await send(p.arena, "setName", HANDLES[p.i]);
     }),
   );
   log("battery", "bankrolls wrapped, arena approved");
