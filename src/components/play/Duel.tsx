@@ -1,11 +1,11 @@
 "use client";
 
-// Étape 3 : le duel en direct.
-// HUD : les deux joueurs, leur score en gros, le chrono, la barre de domination.
-// Courbe live des deux scores avec les mutations sur la frise. Paniers détaillés des deux côtés.
-// Les mutations arrivent en notification sur le côté : elles ne bloquent jamais l'écran.
-// Mock : les prix font une marche aléatoire, le temps est accéléré x10 (5 min -> 30 s).
-import { useEffect, useRef, useState } from "react";
+// Step 3: the live duel.
+// HUD: both players, your live score (decrypted locally), the rival's score stays ENCRYPTED, the
+// clock, and a tug-of-war driven by the public "who leads" beacon decrypted at each mutation.
+// The chart is your score; mutations appear on the timeline as "?" until they fire on chain.
+// Your basket is decrypted from the chain (it changes on SWAP or rebalance); the rival's never is.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GiChemicalDrop, GiPadlock, GiScales, GiSnowflake1, GiCycle } from "react-icons/gi";
 import type { IconType } from "react-icons";
 import { Avatar } from "@/components/PlayerCard";
@@ -13,20 +13,27 @@ import { GameTimer, TimeDrain, fmtClock } from "@/components/game/GameTimer";
 import { RankEmblem } from "@/components/game/emblems";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { Panel, pct } from "@/components/ui";
-import { ASSETS, DUEL_SECONDS, MAX_REBALANCES, MUTATIONS, OPPONENT } from "@/lib/mock";
+import { leadHandle, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR } from "@/lib/chain/config";
+import { publicDecrypt } from "@/lib/chain/fhe";
+import {
+  toPlayer,
+  useArenaTiming,
+  useDecrypt,
+  useLivePrices,
+  useNow,
+  useOnChainProfile,
+  useRoundPrices,
+  useWallet,
+} from "@/lib/chain/hooks";
+import { ASSETS, MAX_REBALANCES } from "@/lib/mock";
 import { useProfile } from "@/lib/store";
 import { TOKENS } from "@/lib/tokens";
 import type { BasketLeg, Mutation, MutationKind, Player } from "@/lib/types";
+import { toWeights } from "./Draft";
 
-const SPEED = 10;
-const FREEZE_SECONDS = 30;
 const ME_COLOR = "#2de2ff";
 const OPP_COLOR = "#ff3fb4";
-const OPP_BASKET: BasketLeg[] = [
-  { symbol: "cZAMA", weight: 50 },
-  { symbol: "cPENDLE", weight: 30 },
-  { symbol: "cWETH", weight: 20 },
-];
 
 const MUTATION_ART: Record<MutationKind, { icon: IconType; color: string; title: string }> = {
   DOUBLE: { icon: GiChemicalDrop, color: "#ffc861", title: "Double weight" },
@@ -46,93 +53,214 @@ interface FeedItem {
   tone: "info" | "mutation" | "me";
 }
 
-const score = (basket: BasketLeg[], moves: Record<string, number>) =>
-  basket.reduce((s, l) => s + (l.weight / 100) * (moves[l.symbol] ?? 0), 0);
+type Lead = "me" | "rival" | "even" | null;
 
-export function Duel({ basket, stake, onEnd }: { basket: BasketLeg[]; stake: number; onEnd: (o: DuelOutcome) => void }) {
+/** Six on-chain weights (units of 5 %) -> legs in percent. */
+const toLegs = (w: number[]): BasketLeg[] =>
+  ASSET_ORDER.map((symbol, i) => ({ symbol, weight: w[i] * 5 })).filter((l) => l.weight > 0);
+
+const MUTATION_LABEL = (kind: MutationKind, symbol: string, freeze: number) =>
+  kind === "DOUBLE" ? `${symbol} weight x2` : kind === "FREEZE" ? `${symbol} frozen for ${freeze}s` : `Players swap their ${symbol} weights`;
+
+export function Duel({
+  matchId,
+  match,
+  basket,
+  stake,
+  onEnd,
+}: {
+  matchId: bigint;
+  match: OnChainMatch;
+  basket: BasketLeg[];
+  stake: number;
+  onEnd: (o: DuelOutcome) => void;
+}) {
   const { me } = useProfile();
-  const [elapsed, setElapsed] = useState(0);
-  const [moves, setMoves] = useState<Record<string, number>>({}); // % depuis le début, par actif
-  const [history, setHistory] = useState<{ t: number; my: number; opp: number }[]>([{ t: 0, my: 0, opp: 0 }]);
-  const [myBasket, setMyBasket] = useState(basket);
-  const [rebalances, setRebalances] = useState(MAX_REBALANCES);
-  const [toast, setToast] = useState<Mutation | null>(null);
-  const [feed, setFeed] = useState<FeedItem[]>([{ t: 0, text: "Duel started, baskets revealed", tone: "info" }]);
-  const [editing, setEditing] = useState(false);
-  const ended = useRef(false);
-  const elapsedRef = useRef(0);
+  const { address } = useWallet();
+  const decrypt = useDecrypt();
+  const now = useNow();
+  const { data: timing } = useArenaTiming();
+  const { data: live } = useLivePrices(3000);
+  const { data: start } = useRoundPrices(match.startRoundId);
+  const { data: checkpoint } = useRoundPrices(match.lastRoundId);
 
-  // Mutations déjà tombées, et actif gelé en ce moment
-  const revealed = MUTATIONS.filter((m) => m.at <= elapsed);
-  const frozen = revealed.find((m) => m.kind === "FREEZE" && elapsed < m.at + FREEZE_SECONDS)?.symbol;
-  const doubled = revealed.filter((m) => m.kind === "DOUBLE").map((m) => m.symbol);
-  const frozenRef = useRef<string | undefined>(undefined);
-  frozenRef.current = frozen;
+  const side = match.players[0] === address ? 0 : 1;
+  const rivalAddress = match.players[1 - side];
+  const { data: rivalProfile } = useOnChainProfile(rivalAddress);
+  const rival = toPlayer(rivalAddress, rivalProfile);
 
-  // Horloge + marche aléatoire des prix (remplacée par l'oracle). L'actif gelé ne bouge plus.
-  useEffect(() => {
-    const t = setInterval(() => {
-      elapsedRef.current = Math.min(DUEL_SECONDS, elapsedRef.current + SPEED);
-      setElapsed(elapsedRef.current);
-      setMoves((m) =>
-        Object.fromEntries(
-          ASSETS.map((a) => [
-            a.symbol,
-            a.symbol === frozenRef.current ? (m[a.symbol] ?? 0) : (m[a.symbol] ?? 0) + (Math.random() - 0.48) * 0.6,
-          ]),
-        ),
-      );
-    }, 1000);
-    return () => clearInterval(t);
-  }, []);
+  const startAt = Number(match.startAt);
+  const endAt = Number(match.endAt);
+  const duration = endAt - startAt;
+  const elapsed = Math.max(0, Math.min(duration, now - startAt));
+  const left = duration - elapsed;
+  const offsets = timing?.offsets ?? [60, 150, 240];
+  const freezeSeconds = timing?.freeze ?? 30;
+  const applied = Number(match.mutationsApplied);
+  const myRebalances = Number(match.rebalances[side]);
+  const rivalRebalances = Number(match.rebalances[1 - side]);
 
-  const my = score(myBasket, moves);
-  const opp = score(OPP_BASKET, moves);
-
-  // Historique pour la courbe
-  useEffect(() => {
-    setHistory((h) => (h[h.length - 1].t === elapsed ? h : [...h, { t: elapsed, my, opp }]));
-  }, [elapsed, my, opp]);
-
-  // Cartes mutation (VRF côté programme) : notification + fil d'événements
-  useEffect(() => {
-    const m = MUTATIONS.find((x) => x.at <= elapsed && x.at > elapsed - SPEED);
-    if (!m) return;
-    setToast(m);
-    setFeed((f) => [{ t: m.at, text: m.label, tone: "mutation" }, ...f]);
-    const t = setTimeout(() => setToast(null), 4000);
-    return () => clearTimeout(t);
-  }, [elapsed]);
-
-  useEffect(() => {
-    if (elapsed >= DUEL_SECONDS && !ended.current) {
-      ended.current = true;
-      onEnd({ myScore: my, oppScore: opp, myBasket });
+  // ---------------------------------------------------------------- mutations (public once fired)
+  const mutations: (Mutation & { fired: boolean })[] = offsets.map((at, k) => {
+    if (k < applied) {
+      const kind = MUTATION_KINDS[Number(match.mutationKinds[k])] as MutationKind;
+      const symbol = ASSET_ORDER[Number(match.mutationAssets[k])];
+      return { at, kind, symbol, label: MUTATION_LABEL(kind, symbol, freezeSeconds), fired: true };
     }
-  }, [elapsed, my, opp, myBasket, onEnd]);
+    return { at, kind: "DOUBLE", symbol: "?", label: "Encrypted mutation", fired: false };
+  });
+  const frozenAsset = Number(match.frozenAsset);
+  const frozen = frozenAsset !== NO_ASSET && now < Number(match.frozenUntil) ? ASSET_ORDER[frozenAsset] : undefined;
+  const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
+  const pendingMutation = applied < 3 && now >= startAt + offsets[applied];
 
-  const left = DUEL_SECONDS - elapsed;
-  const diff = my - opp;
+  // ---------------------------------------------------------------- my basket (decrypted)
+  const [myWeights, setMyWeights] = useState<number[]>(() => toWeights(basket));
+  useEffect(() => {
+    if (!address) return;
+    let cancelled = false;
+    (async () => {
+      const handles = await weightHandles(matchId, address);
+      const values = await decrypt(handles.map((h) => ({ handle: h, contract: ADDRESSES.DarwinArena })));
+      if (!cancelled) setMyWeights(values.map(Number));
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address, matchId, applied, myRebalances, decrypt]);
+  const myBasket = useMemo(() => toLegs(myWeights), [myWeights]);
+
+  // ---------------------------------------------------------------- my score
+  // On-chain checkpoint (decrypted) + the current segment estimated from live prices, exactly the
+  // contract's formula: sum(weight x multiplier x return), frozen asset excluded.
+  const [checkpointScore, setCheckpointScore] = useState(0);
+  useEffect(() => {
+    if (!address) return;
+    let cancelled = false;
+    (async () => {
+      const [pos, neg] = await scoreHandles(matchId, address);
+      const [p, n] = await decrypt([
+        { handle: pos, contract: ADDRESSES.DarwinArena },
+        { handle: neg, contract: ADDRESSES.DarwinArena },
+      ]);
+      if (!cancelled) setCheckpointScore(Number(p - n) / SCORE_PERCENT_DIVISOR);
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address, matchId, match.lastRoundId, decrypt]);
+
+  const segment = useMemo(() => {
+    if (!live || !checkpoint) return 0;
+    return ASSET_ORDER.reduce((acc, s, i) => {
+      if (s === frozen) return acc;
+      const r = live[s] / checkpoint.prices[s] - 1;
+      return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
+    }, 0);
+  }, [live, checkpoint, myWeights, match.multipliers, frozen]);
+  const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
+
+  // % move of every asset since the duel started (public market data)
+  const moves = useMemo<Record<string, number>>(() => {
+    if (!live || !start) return {};
+    return Object.fromEntries(
+      ASSET_ORDER.map((s) => {
+        const price = s === frozen && checkpoint ? checkpoint.prices[s] : live[s];
+        return [s, (price / start.prices[s] - 1) * 100];
+      }),
+    );
+  }, [live, start, checkpoint, frozen]);
+
+  // ---------------------------------------------------------------- leader beacon (public)
+  const [lead, setLead] = useState<Lead>(null);
+  useEffect(() => {
+    if (applied === 0) return;
+    let cancelled = false;
+    (async () => {
+      const h = await leadHandle(matchId);
+      const { values } = await publicDecrypt([h]);
+      const code = Number(values[0]);
+      const mine = side === 0 ? 1 : 2;
+      if (!cancelled) setLead(code === 0 ? "even" : code === mine ? "me" : "rival");
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [applied, matchId, side]);
+
+  // ---------------------------------------------------------------- chart history + feed
+  const [history, setHistory] = useState<{ t: number; my: number; opp: number }[]>([{ t: 0, my: 0, opp: NaN }]);
+  useEffect(() => {
+    setHistory((h) => (h[h.length - 1].t >= elapsed ? h : [...h, { t: elapsed, my, opp: NaN }]));
+  }, [elapsed, my]);
+
+  const feed: FeedItem[] = useMemo(() => {
+    const items: FeedItem[] = [{ t: 0, text: "Duel started: both baskets are encrypted on chain", tone: "info" }];
+    mutations.forEach((m) => m.fired && items.push({ t: m.at, text: m.label, tone: "mutation" }));
+    if (myRebalances) items.push({ t: elapsed, text: `You rebalanced (${myRebalances}/${MAX_REBALANCES}), new weights encrypted`, tone: "me" });
+    if (rivalRebalances) items.push({ t: elapsed, text: `${rival.name} rebalanced ${rivalRebalances}x: you cannot see what changed`, tone: "info" });
+    if (lead) items.push({ t: mutations[applied - 1]?.at ?? 0, text: lead === "me" ? "Beacon: you lead" : lead === "rival" ? `Beacon: ${rival.name} leads` : "Beacon: dead even", tone: "info" });
+    if (left === 0) items.push({ t: duration, text: "Bell! Encrypted comparison and payout on chain…", tone: "info" });
+    return items.sort((a, b) => b.t - a.t);
+  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied]);
+
+  // Mutation toast when a new one lands on chain
+  const [toast, setToast] = useState<Mutation | null>(null);
+  const seen = useRef(applied);
+  useEffect(() => {
+    if (applied > seen.current) {
+      setToast(mutations[applied - 1]);
+      const t = setTimeout(() => setToast(null), 4500);
+      seen.current = applied;
+      return () => clearTimeout(t);
+    }
+  }, [applied]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---------------------------------------------------------------- end of duel
+  const ended = useRef(false);
+  useEffect(() => {
+    if (!ended.current && Number(match.status) >= MatchStatus.Settled) {
+      ended.current = true;
+      onEnd({ myScore: my, oppScore: NaN, myBasket });
+    }
+  }, [match.status, my, myBasket, onEnd]);
+
+  // ---------------------------------------------------------------- rebalance
+  const [editing, setEditing] = useState(false);
+  const [rebalancing, setRebalancing] = useState<string | null>(null);
+  const canRebalance = myRebalances < MAX_REBALANCES && left > 0 && !pendingMutation && !rebalancing;
+  const confirmRebalance = async (legs: BasketLeg[]) => {
+    if (!address) return;
+    setEditing(false);
+    setRebalancing("Encrypting + submitting your new basket…");
+    try {
+      await rebalanceTx(matchId, address, toWeights(legs));
+    } catch (e) {
+      alert(friendlyError(e));
+    } finally {
+      setRebalancing(null);
+    }
+  };
 
   return (
     <div className="space-y-5">
       {/* ================= HUD ================= */}
       <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#120a24]/90 p-5 pb-6 backdrop-blur-xl">
         <div className="grid items-center gap-4 md:grid-cols-[1fr_auto_1fr]">
-          <Fighter player={me} total={my} color={ME_COLOR} leading={diff > 0} />
+          <Fighter player={me} total={my} color={ME_COLOR} leading={lead === "me"} />
           <div className="flex flex-col items-center gap-2">
-            <GameTimer left={left} total={DUEL_SECONDS} label="Duel ends in" />
+            <GameTimer left={left} total={duration} label={left > 0 ? "Duel ends in" : "Settling on chain"} />
             <span className="rounded-full border border-[#ffc861]/40 bg-[#ffc861]/10 px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-[#ffc861]">
-              Pot {(stake * 2 * 0.95).toFixed(2)} USDC
+              Pot {(stake * 2 * 0.95).toFixed(2)} cUSDC
             </span>
           </div>
-          <Fighter player={OPPONENT} total={opp} color={OPP_COLOR} leading={diff < 0} mirrored />
+          <Fighter player={rival} total={null} color={OPP_COLOR} leading={lead === "rival"} mirrored />
         </div>
-        <TugOfWar diff={diff} />
-        <TimeDrain left={left} total={DUEL_SECONDS} />
+        <TugOfWar lead={lead} />
+        <TimeDrain left={left} total={duration} />
       </div>
 
-      {/* ================= Courbe live ================= */}
+      {/* ================= Chart ================= */}
       <Panel
         title="Live score"
         right={
@@ -140,29 +268,22 @@ export function Duel({ basket, stake, onEnd }: { basket: BasketLeg[]; stake: num
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-4 rounded-full" style={{ background: ME_COLOR }} /> {me.name}
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-4 rounded-full" style={{ background: OPP_COLOR }} /> {OPPONENT.name}
+            <span className="flex items-center gap-1.5 text-white/50">
+              <GiPadlock className="h-3.5 w-3.5" style={{ color: OPP_COLOR }} /> {rival.name}: encrypted
             </span>
           </div>
         }
       >
-        <ScoreChart history={history} elapsed={elapsed} />
+        <ScoreChart history={history} elapsed={elapsed} duration={duration} mutations={mutations} />
       </Panel>
 
-      {/* ================= Paniers ================= */}
+      {/* ================= Baskets ================= */}
       <div className="grid gap-5 md:grid-cols-2">
-        <BasketBoard title="Your basket" basket={myBasket} moves={moves} color={ME_COLOR} frozen={frozen} doubled={doubled} />
-        <BasketBoard
-          title={`${OPPONENT.name}'s basket`}
-          basket={OPP_BASKET}
-          moves={moves}
-          color={OPP_COLOR}
-          frozen={frozen}
-          doubled={doubled}
-        />
+        <BasketBoard title="Your basket (decrypted locally)" basket={myBasket} moves={moves} color={ME_COLOR} frozen={frozen} doubled={doubled} />
+        <EncryptedBasket name={rival.name} moves={moves} frozen={frozen} doubled={doubled} />
       </div>
 
-      {/* ================= Actions + fil ================= */}
+      {/* ================= Actions + feed ================= */}
       <div className="grid gap-5 md:grid-cols-[1fr_1.4fr]">
         <Panel
           title="Rebalance"
@@ -172,21 +293,26 @@ export function Duel({ basket, stake, onEnd }: { basket: BasketLeg[]; stake: num
                 <span
                   key={i}
                   className="h-2.5 w-6 rounded-full"
-                  style={{ background: i < rebalances ? "#ffc861" : "rgba(255,255,255,0.1)", boxShadow: i < rebalances ? "0 0 8px #ffc861" : undefined }}
+                  style={{
+                    background: i < MAX_REBALANCES - myRebalances ? "#ffc861" : "rgba(255,255,255,0.1)",
+                    boxShadow: i < MAX_REBALANCES - myRebalances ? "0 0 8px #ffc861" : undefined,
+                  }}
                 />
               ))}
             </div>
           }
         >
           <p className="mb-4 text-sm text-white/55">
-            Shift your weights once the market turns. {rebalances} {rebalances === 1 ? "move" : "moves"} left this duel.
+            {pendingMutation
+              ? "A mutation is resolving on chain: rebalances unlock in a few seconds."
+              : `Shift your weights once the market turns. ${MAX_REBALANCES - myRebalances} left. Your rival only sees that you moved, never what.`}
           </p>
           <button
-            disabled={rebalances === 0}
+            disabled={!canRebalance}
             onClick={() => setEditing(true)}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] py-3.5 font-display text-lg font-bold uppercase tracking-wider text-[#1a0c02] shadow-[0_10px_30px_-10px_#ffc861] transition hover:brightness-110 disabled:from-white/10 disabled:to-white/10 disabled:text-white/40 disabled:shadow-none"
           >
-            <GiScales className="h-5 w-5" /> Rebalance
+            <GiScales className="h-5 w-5" /> {rebalancing ?? "Rebalance"}
           </button>
         </Panel>
 
@@ -206,22 +332,9 @@ export function Duel({ basket, stake, onEnd }: { basket: BasketLeg[]; stake: num
         </Panel>
       </div>
 
-      {/* Notification de mutation : sur le côté, ne bloque pas l'écran */}
       {toast && <MutationToast mutation={toast} />}
 
-      {editing && (
-        <RebalanceSheet
-          basket={myBasket}
-          frozen={frozen}
-          onCancel={() => setEditing(false)}
-          onConfirm={(b) => {
-            setMyBasket(b);
-            setRebalances((r) => r - 1);
-            setFeed((f) => [{ t: elapsedRef.current, text: "You rebalanced your basket", tone: "me" }, ...f]);
-            setEditing(false);
-          }}
-        />
-      )}
+      {editing && <RebalanceSheet basket={myBasket} frozen={frozen} onCancel={() => setEditing(false)} onConfirm={confirmRebalance} />}
     </div>
   );
 }
@@ -236,12 +349,12 @@ function Fighter({
   mirrored,
 }: {
   player: Player;
-  total: number;
+  total: number | null; // null = encrypted
   color: string;
   leading: boolean;
   mirrored?: boolean;
 }) {
-  const up = total >= 0;
+  const up = (total ?? 0) >= 0;
   return (
     <div className={`flex items-center gap-4 ${mirrored ? "flex-row-reverse text-right" : ""}`}>
       <div className="relative">
@@ -262,21 +375,30 @@ function Fighter({
             </span>
           )}
         </div>
-        <div
-          className="font-display text-5xl font-bold tabular-nums leading-none transition-colors"
-          style={{ color: up ? "#3dff8a" : "#ff3b5c", textShadow: `0 0 24px ${up ? "#3dff8a" : "#ff3b5c"}55` }}
-        >
-          {pct(total)}
-        </div>
+        {total === null ? (
+          <div
+            className={`flex items-center gap-2 font-display text-3xl font-bold uppercase leading-none tracking-wider text-white/70 ${mirrored ? "flex-row-reverse" : ""}`}
+            title="Encrypted on chain: nobody can read it until the final reveal"
+          >
+            <GiPadlock className="h-8 w-8" style={{ color, filter: `drop-shadow(0 0 8px ${color})` }} /> Encrypted
+          </div>
+        ) : (
+          <div
+            className="font-display text-5xl font-bold tabular-nums leading-none transition-colors"
+            style={{ color: up ? "#3dff8a" : "#ff3b5c", textShadow: `0 0 24px ${up ? "#3dff8a" : "#ff3b5c"}55` }}
+          >
+            {pct(total)}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-/** Barre de domination : le curseur glisse vers le joueur qui perd */
-function TugOfWar({ diff }: { diff: number }) {
-  const lead = Math.max(-1, Math.min(1, diff / 2)); // ±2 % = domination totale
-  const split = 50 + lead * 50;
+/** Tug of war driven by the public leader beacon (decrypted at each mutation): no margins leak. */
+function TugOfWar({ lead }: { lead: Lead }) {
+  const split = lead === "me" ? 68 : lead === "rival" ? 32 : 50;
+  const label = lead === "me" ? "YOU LEAD" : lead === "rival" ? "RIVAL LEADS" : lead === "even" ? "EVEN" : "BEACON AT 1ST MUTATION";
   return (
     <div className="mt-5">
       <div className="relative h-3 rounded-full bg-white/5">
@@ -289,25 +411,37 @@ function TugOfWar({ diff }: { diff: number }) {
           style={{ width: `${100 - split}%`, background: `linear-gradient(270deg, ${OPP_COLOR}22, ${OPP_COLOR})` }}
         />
         <div
-          className="absolute top-1/2 grid h-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-[#0b0716] px-2 font-display text-[11px] font-bold tabular-nums shadow-[0_0_16px_rgba(255,255,255,0.6)] transition-all duration-700"
+          className="absolute top-1/2 grid h-7 -translate-x-1/2 -translate-y-1/2 place-items-center whitespace-nowrap rounded-full border-2 border-white bg-[#0b0716] px-2 font-display text-[11px] font-bold tabular-nums shadow-[0_0_16px_rgba(255,255,255,0.6)] transition-all duration-700"
           style={{ left: `${split}%` }}
         >
-          {diff === 0 ? "EVEN" : `${diff > 0 ? "+" : ""}${diff.toFixed(2)}%`}
+          {label}
         </div>
       </div>
     </div>
   );
 }
 
-function ScoreChart({ history, elapsed }: { history: { t: number; my: number; opp: number }[]; elapsed: number }) {
+function ScoreChart({
+  history,
+  elapsed,
+  duration,
+  mutations,
+}: {
+  history: { t: number; my: number; opp: number }[];
+  elapsed: number;
+  duration: number;
+  mutations: (Mutation & { fired: boolean })[];
+}) {
+  const DUEL_SECONDS = duration || 300;
+  const MUTATIONS = mutations;
   const W = 1000;
   const H = 220;
   const PAD = 8;
-  const vals = history.flatMap((p) => [p.my, p.opp]);
+  const vals = history.flatMap((p) => [p.my, p.opp]).filter((v) => Number.isFinite(v));
   const ext = Math.max(1, ...vals.map(Math.abs)) * 1.15;
   const x = (t: number) => (t / DUEL_SECONDS) * W;
   const y = (v: number) => H / 2 - (v / ext) * (H / 2 - PAD);
-  const path = (k: "my" | "opp") => history.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p[k]).toFixed(1)}`).join(" ");
+  const path = (k: "my" | "opp") => history.filter((p) => Number.isFinite(p[k])).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p[k]).toFixed(1)}`).join(" ");
   const area = (k: "my" | "opp") => `${path(k)} L${x(history[history.length - 1].t)} ${H / 2} L0 ${H / 2} Z`;
   const last = history[history.length - 1];
 
@@ -331,7 +465,7 @@ function ScoreChart({ history, elapsed }: { history: { t: number; my: number; op
         {/* mutations sur la frise */}
         {MUTATIONS.map((m) => {
           const art = MUTATION_ART[m.kind];
-          const done = m.at <= elapsed;
+          const done = m.fired;
           return (
             <line
               key={m.at}
@@ -345,16 +479,18 @@ function ScoreChart({ history, elapsed }: { history: { t: number; my: number; op
             />
           );
         })}
-        <path d={area("opp")} fill="url(#area-opp)" />
+        {history.some((p) => Number.isFinite(p.opp)) && <path d={area("opp")} fill="url(#area-opp)" />}
         <path d={area("my")} fill="url(#area-me)" />
-        <path d={path("opp")} fill="none" stroke={OPP_COLOR} strokeWidth="2.5" vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 0 4px ${OPP_COLOR})` }} />
+        {history.some((p) => Number.isFinite(p.opp)) && (
+          <path d={path("opp")} fill="none" stroke={OPP_COLOR} strokeWidth="2.5" vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 0 4px ${OPP_COLOR})` }} />
+        )}
         <path d={path("my")} fill="none" stroke={ME_COLOR} strokeWidth="2.5" vectorEffect="non-scaling-stroke" style={{ filter: `drop-shadow(0 0 4px ${ME_COLOR})` }} />
         {/* curseur du temps */}
         <line x1={x(elapsed)} x2={x(elapsed)} y1="0" y2={H} stroke="rgba(255,255,255,0.35)" vectorEffect="non-scaling-stroke" />
       </svg>
 
       {/* points de tête (en HTML pour rester ronds malgré l'étirement du SVG) */}
-      {(["my", "opp"] as const).map((k) => (
+      {(["my"] as const).map((k) => (
         <span
           key={k}
           className="absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#0b0716]"
@@ -370,7 +506,7 @@ function ScoreChart({ history, elapsed }: { history: { t: number; my: number; op
       {/* icônes des mutations : masquées tant qu'elles ne sont pas tombées */}
       {MUTATIONS.map((m) => {
         const art = MUTATION_ART[m.kind];
-        const done = m.at <= elapsed;
+        const done = m.fired;
         const Icon = art.icon;
         return (
           <div
@@ -462,6 +598,51 @@ function BasketBoard({
               <span className={`w-16 text-right font-display text-lg font-bold tabular-nums ${up ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>
                 {pct(mv)}
               </span>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+/** The rival's basket: only the public market moves are shown, the weights stay ciphertexts. */
+function EncryptedBasket({
+  name,
+  moves,
+  frozen,
+  doubled,
+}: {
+  name: string;
+  moves: Record<string, number>;
+  frozen?: string;
+  doubled: string[];
+}) {
+  return (
+    <Panel
+      title={`${name}'s basket`}
+      className="!pb-4"
+      right={<span className="h-2 w-8 rounded-full" style={{ background: OPP_COLOR, boxShadow: `0 0 10px ${OPP_COLOR}` }} />}
+    >
+      <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#ff3fb4]/30 bg-[#ff3fb4]/5 px-3 py-2 text-xs text-white/70">
+        <GiPadlock className="h-4 w-4 shrink-0 text-[#ff3fb4]" />
+        Six euint32 weights on chain. Only {name} can decrypt them: you cannot copy or counter this basket.
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {ASSET_ORDER.map((s) => {
+          const mv = moves[s] ?? 0;
+          return (
+            <div key={s} className="flex items-center gap-2 rounded-xl border border-white/5 bg-[#0f0820]/60 px-2.5 py-2">
+              <TokenCoin symbol={s} size={26} glow={false} />
+              <div className="min-w-0">
+                <div className="flex items-center gap-1 font-display text-xs font-bold">
+                  {s}
+                  {frozen === s && <GiSnowflake1 className="h-3 w-3 text-[#7fe9ff]" />}
+                  {doubled.includes(s) && <span className="text-[10px] text-[#ffc861]">x2</span>}
+                </div>
+                <div className="font-mono text-[11px] text-white/40">?? %</div>
+              </div>
+              <span className={`ml-auto font-display text-xs font-bold ${mv >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pct(mv)}</span>
             </div>
           );
         })}

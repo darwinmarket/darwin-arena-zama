@@ -1,14 +1,18 @@
 "use client";
 
-// Étape 2 : le draft. On compose son panier en 60 s : 3 à 5 actifs, poids par pas de 5 %, total 100 %.
-// Mise en page : en-tête (phase, chrono, adversaire qui drafte en caché) · panier à 5 emplacements
-// · marché en cartes de jeu. "Lock basket" = commit du hash on-chain (mock).
+// Step 2: the draft. Build a basket of 3 to 5 confidential tokens, weights in 5 % steps, total
+// 100 %. "Lock basket" encrypts the six weights in the browser (Zama relayer SDK) and submits
+// them with an input proof: the rival never sees them. The contract checks the rules on the
+// ciphertexts (FHE) without learning the basket.
 import { useEffect, useMemo, useState } from "react";
 import { GiPadlock, GiScales } from "react-icons/gi";
 import { GameTimer, TimeDrain } from "@/components/game/GameTimer";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { Panel } from "@/components/ui";
-import { ASSETS, DRAFT_SECONDS, OPPONENT } from "@/lib/mock";
+import { submitBasket, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { ASSET_ORDER } from "@/lib/chain/config";
+import { toPlayer, useLivePrices, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
+import { ASSETS, DRAFT_SECONDS } from "@/lib/mock";
 import { formatPrice, sparkline, TOKEN_CLASSES, TOKENS, type TokenClass } from "@/lib/tokens";
 import type { Asset, BasketLeg } from "@/lib/types";
 
@@ -29,23 +33,63 @@ function equalize(legs: BasketLeg[]): BasketLeg[] {
   });
 }
 
-export function Draft({ onLocked, initial = [] }: { onLocked: (basket: BasketLeg[]) => void; initial?: BasketLeg[] }) {
+/** Basket legs (percent) -> the six on-chain weights in units of 5 %. */
+export function toWeights(legs: BasketLeg[]): number[] {
+  return ASSET_ORDER.map((s) => (legs.find((l) => l.symbol === s)?.weight ?? 0) / STEP);
+}
+
+export function Draft({
+  matchId,
+  match,
+  onLocked,
+  initial = [],
+}: {
+  matchId: bigint;
+  match: OnChainMatch;
+  onLocked: (basket: BasketLeg[]) => void;
+  initial?: BasketLeg[];
+}) {
+  const { address } = useWallet();
   const [legs, setLegs] = useState<BasketLeg[]>(initial);
-  const [left, setLeft] = useState(DRAFT_SECONDS);
   const [filter, setFilter] = useState<TokenClass | "All">("All");
-  const [oppPicks, setOppPicks] = useState(0);
+  const [stage, setStage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const now = useNow();
+  const { data: live } = useLivePrices(10_000);
   const total = legs.reduce((s, l) => s + l.weight, 0);
   const valid = legs.length >= MIN_LEGS && legs.length <= MAX_LEGS && total === 100;
 
+  const side = match.players[0] === address ? 0 : 1;
+  const rivalAddress = match.players[1 - side];
+  const { data: rivalProfile } = useOnChainProfile(rivalAddress);
+  const rival = toPlayer(rivalAddress, rivalProfile);
+  const locked = match.submitted[side];
+  const rivalLocked = match.submitted[1 - side];
+  const draftTotal = Math.max(DRAFT_SECONDS, Number(match.draftDeadline) - Number(match.createdAt));
+  const left = Math.max(0, Number(match.draftDeadline) - now);
+  // the rival's cards turn face down as time passes, and lock when their ciphertexts land
+  const oppPicks = rivalLocked ? MAX_LEGS : Math.min(MAX_LEGS - 1, Math.floor((draftTotal - left) / 8));
+
   useEffect(() => {
-    const t = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000);
-    // l'adversaire drafte en caché (mock)
-    const o = setInterval(() => setOppPicks((p) => Math.min(4, p + 1)), 6500);
-    return () => {
-      clearInterval(t);
-      clearInterval(o);
-    };
-  }, []);
+    if (locked && legs.length) onLocked(legs);
+  }, [locked]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const lock = async () => {
+    if (!address) return;
+    setError(null);
+    try {
+      setStage("Encrypting your basket in the browser…");
+      await new Promise((r) => setTimeout(r, 0));
+      setStage("Encrypting + submitting (confirm in your wallet)…");
+      await submitBasket(matchId, address, toWeights(legs));
+      sessionStorage.setItem(`darwin-arena:basket:${matchId}`, JSON.stringify(legs));
+      onLocked(legs);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setStage(null);
+    }
+  };
 
   const toggle = (symbol: string) =>
     setLegs((ls) =>
@@ -60,7 +104,13 @@ export function Draft({ onLocked, initial = [] }: { onLocked: (basket: BasketLeg
       ls.map((l) => (l.symbol === symbol ? { ...l, weight: Math.max(STEP, Math.min(100, l.weight + d)) } : l)),
     );
 
-  const market = useMemo(() => ASSETS.filter((a) => filter === "All" || TOKENS[a.symbol]?.klass === filter), [filter]);
+  const market = useMemo(
+    () =>
+      ASSETS.filter((a) => filter === "All" || TOKENS[a.symbol]?.klass === filter).map((a) =>
+        live?.[a.symbol] ? { ...a, price: live[a.symbol] } : a,
+      ),
+    [filter, live],
+  );
 
   const lockHint =
     legs.length < MIN_LEGS
@@ -77,12 +127,13 @@ export function Draft({ onLocked, initial = [] }: { onLocked: (basket: BasketLeg
           <div className="font-display text-xs font-semibold uppercase tracking-[0.3em] text-[#2de2ff]">Draft phase</div>
           <h1 className="font-display text-3xl font-bold uppercase">Build your basket</h1>
           <p className="mt-1 text-sm text-white/60">
-            Pick {MIN_LEGS} to {MAX_LEGS} assets and split 100% between them. Your rival only sees your basket when the duel starts.
+            Pick {MIN_LEGS} to {MAX_LEGS} confidential tokens and split 100% between them. Your weights are encrypted before they leave
+            your browser: your rival never sees them, not even after the duel.
           </p>
         </div>
-        <GameTimer left={left} total={DRAFT_SECONDS} label="Draft ends in" />
-        <OpponentDrafting picks={oppPicks} />
-        <TimeDrain left={left} total={DRAFT_SECONDS} />
+        <GameTimer left={left} total={draftTotal} label="Draft ends in" />
+        <OpponentDrafting picks={oppPicks} name={rival.name} locked={rivalLocked} />
+        <TimeDrain left={left} total={draftTotal} />
       </div>
 
       {/* ---------- Panier ---------- */}
@@ -149,13 +200,18 @@ export function Draft({ onLocked, initial = [] }: { onLocked: (basket: BasketLeg
           </div>
         </div>
 
+        {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
         <button
-          disabled={!valid}
-          onClick={() => onLocked(legs)}
+          disabled={!valid || locked || stage !== null || left === 0}
+          onClick={lock}
           className="mt-5 flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-xl font-bold uppercase tracking-wider text-[#1a0612] shadow-[0_10px_40px_-10px_#ff3fb4] transition hover:brightness-110 disabled:from-white/10 disabled:via-white/10 disabled:to-white/10 disabled:text-white/40 disabled:shadow-none"
         >
           <GiPadlock className="h-6 w-6" />
-          {valid ? "Lock basket" : lockHint}
+          {locked
+            ? rivalLocked
+              ? "Both baskets encrypted: the duel starts"
+              : "Encrypted & locked. Waiting for your rival…"
+            : (stage ?? (left === 0 ? "Draft over" : valid ? "Encrypt & lock basket" : lockHint))}
         </button>
       </Panel>
 
@@ -200,11 +256,11 @@ export function Draft({ onLocked, initial = [] }: { onLocked: (basket: BasketLeg
 /* ================= Sous-composants ================= */
 
 /** L'adversaire drafte : ses cartes arrivent face cachée */
-function OpponentDrafting({ picks }: { picks: number }) {
+function OpponentDrafting({ picks, name, locked }: { picks: number; name: string; locked: boolean }) {
   return (
     <div className="md:text-right">
       <div className="font-display text-xs font-semibold uppercase tracking-[0.3em] text-[#ff3fb4]">
-        {OPPONENT.name} is drafting
+        {name} {locked ? "locked an encrypted basket" : "is drafting"}
       </div>
       <div className="mt-2 flex gap-1.5 md:justify-end">
         {Array.from({ length: MAX_LEGS }, (_, i) => (
@@ -227,7 +283,7 @@ function OpponentDrafting({ picks }: { picks: number }) {
           </div>
         ))}
       </div>
-      <div className="mt-1 text-xs text-white/40">Hidden until the duel starts</div>
+      <div className="mt-1 text-xs text-white/40">{locked ? "Ciphertexts on chain: unreadable to you" : "Hidden: weights are encrypted"}</div>
     </div>
   );
 }

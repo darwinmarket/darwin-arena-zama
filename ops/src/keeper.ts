@@ -4,7 +4,7 @@
  * It holds no special power over matches: anyone could run these calls.
  */
 import type { Contract, NonceManager } from "ethers";
-import { contracts, log, managedWallet, provider, send } from "./env";
+import { NETWORK, contracts, log, managedWallet, provider, send } from "./env";
 import { publicDecrypt } from "./fhe";
 import { fetchPrices } from "./prices";
 
@@ -44,6 +44,8 @@ export class Keeper {
   }
 
   async tick() {
+    // a local hardhat node only mines on transactions: mine an empty block so time moves on
+    if (NETWORK === "localhost") await provider.send("evm_mine", []);
     const now = Number((await provider.getBlock("latest"))!.timestamp);
     const count: bigint = await this.arena.matchCount();
     for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
