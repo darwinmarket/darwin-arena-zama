@@ -263,8 +263,11 @@ test key (`KEY_FILE=~/.config/zama/player.key node e2e/signer-proxy.mjs`).
 
 `ops/src/battery.ts` runs waves of concurrent duels on Sepolia with fresh funded players
 (random baskets, rebalances, identical baskets, forfeits, nobody drafting, invalid baskets, an
-unfunded seat, a cancelled open match) and verifies each outcome and both players' **decrypted
-balances** against the expected payout. Results and fixes are in [FINDINGS.md](FINDINGS.md).
+unfunded seat, a cancelled open match, two players racing for the same seat) and verifies each
+outcome and both players' **decrypted balances** against the expected payout. Latest run on the
+current deployment: **34 / 34 duels pass**. A headless browser also played full rounds on the hosted
+app with nothing running on our side (practice bot + autopilot). Results and fixes are in
+[FINDINGS.md](FINDINGS.md).
 
 ## Limitations and next steps
 

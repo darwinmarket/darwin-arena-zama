@@ -1,0 +1,893 @@
+{
+  "summary": {
+    "network": "sepolia",
+    "arena": "0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07",
+    "stakeToken": "0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639",
+    "players": 16,
+    "duels": 34,
+    "pass": 34,
+    "fail": 0,
+    "outcomes": {
+      "DRAW": 4,
+      "A_WINS": 12,
+      "B_WINS": 16,
+      "VOID": 1
+    },
+    "mutations": {
+      "DOUBLE": 35,
+      "FREEZE": 33,
+      "SWAP": 19
+    },
+    "rebalances": 0,
+    "basketsMinted": 26,
+    "deployerEthSpent": "0.0",
+    "deployerEthLeft": "4.656949504949532919",
+    "finishedAt": "2026-11-23T17:41:27.227Z"
+  },
+  "results": [
+    {
+      "wave": 0,
+      "scenario": "open match cancelled -> refund",
+      "table": 2,
+      "id": "3",
+      "ok": true,
+      "deltaA": "+0.00",
+      "expectedDeltaA": "+0.00"
+    },
+    {
+      "wave": 0,
+      "scenario": "join race: two players join the same waiting match",
+      "table": 0,
+      "ok": true,
+      "id": "4",
+      "outcome": "DRAW",
+      "seconds": 223
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0",
+      "table": 0,
+      "a": "0xF0a80b3eecB70BA601Ac1508fF665cb8079A966B",
+      "b": "0x1a1f0928b148405bBF1721C2864142Be447C4146",
+      "ok": true,
+      "id": "8",
+      "outcome": "B_WINS",
+      "scoreA": -0.295155,
+      "scoreB": -0.15859,
+      "mutations": [
+        "FREEZE cPENDLE",
+        "FREEZE cZAMA",
+        "DOUBLE cWBTC"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-1.00",
+      "deltaB": "+0.90",
+      "expectedDeltaA": "-1.00",
+      "expectedDeltaB": "+0.90",
+      "basketMinted": true,
+      "seconds": 574
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0",
+      "table": 0,
+      "a": "0xc2217551A758a0a205246a1b3eF9Eb5e07b57CB5",
+      "b": "0xf5BD662D5488be6395452E625e069809cB958A08",
+      "ok": true,
+      "id": "11",
+      "outcome": "A_WINS",
+      "scoreA": -0.08873,
+      "scoreB": -0.29426,
+      "mutations": [
+        "DOUBLE cWBTC",
+        "SWAP cXAUt",
+        "DOUBLE cPENDLE"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.90",
+      "deltaB": "-1.00",
+      "expectedDeltaA": "+0.90",
+      "expectedDeltaB": "-1.00",
+      "basketMinted": true,
+      "seconds": 611
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0 +rebalance",
+      "table": 0,
+      "a": "0x0Db7b904C8825FD521FBaCE2DD96Dd4f6DFD9faE",
+      "b": "0x36cbfC18718c729232A2151E385DFaE72b83ba60",
+      "ok": true,
+      "id": "13",
+      "outcome": "B_WINS",
+      "scoreA": -0.284235,
+      "scoreB": -0.266445,
+      "mutations": [
+        "DOUBLE ctGBP",
+        "FREEZE cPENDLE",
+        "SWAP cZAMA"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-1.00",
+      "deltaB": "+0.90",
+      "expectedDeltaA": "-1.00",
+      "expectedDeltaB": "+0.90",
+      "basketMinted": true,
+      "seconds": 635
+    },
+    {
+      "wave": 1,
+      "scenario": "random t1",
+      "table": 1,
+      "a": "0xBFBe50685054807f9140526459b24Bd9690b83c1",
+      "b": "0x766332C07A26Fa539a1497122173037C6a5F7384",
+      "ok": true,
+      "id": "7",
+      "outcome": "A_WINS",
+      "scoreA": -0.191595,
+      "scoreB": -0.21104,
+      "mutations": [
+        "SWAP cPENDLE",
+        "SWAP cXAUt",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "basketMinted": true,
+      "seconds": 574
+    },
+    {
+      "wave": 1,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0xbf5d557f6B24D6989B7B8b32e6dFA72a4931E677",
+      "b": "0x7B19B6Ce3c43248A64C0C9E54AB4b117b4697432",
+      "ok": true,
+      "id": "9",
+      "outcome": "A_WINS",
+      "scoreA": -0.19812,
+      "scoreB": -0.20933,
+      "mutations": [
+        "FREEZE cWBTC",
+        "DOUBLE ctGBP",
+        "FREEZE cWETH"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "basketMinted": true,
+      "seconds": 622
+    },
+    {
+      "wave": 1,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0x2b9BF3073557d9C1E6ea9Ce8305a76560bF94A4d",
+      "b": "0x52e27b7320a6Cb9872ce6bAc957c774135cEAfca",
+      "ok": true,
+      "id": "12",
+      "outcome": "B_WINS",
+      "scoreA": -0.216375,
+      "scoreB": -0.186435,
+      "mutations": [
+        "DOUBLE cWBTC",
+        "FREEZE ctGBP",
+        "FREEZE cZAMA"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 647
+    },
+    {
+      "wave": 1,
+      "scenario": "random t2",
+      "table": 2,
+      "a": "0x1410091c1Cf757F4e9eB3A3B1EAc5e523C27D049",
+      "b": "0xCc80369F56aAa42c20CD2Ea68aCecD5670DEacD5",
+      "ok": true,
+      "id": "10",
+      "outcome": "B_WINS",
+      "scoreA": -0.20281,
+      "scoreB": -0.159895,
+      "mutations": [
+        "SWAP ctGBP",
+        "FREEZE cXAUt",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 622
+    },
+    {
+      "wave": 1,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0x1B6bB70F49E9597991EAfd303f3a1A43E90BDFD7",
+      "b": "0x9F82Ae61fF2722e509F30240647105C210B82403",
+      "ok": true,
+      "id": "6",
+      "outcome": "B_WINS",
+      "scoreA": -0.26143,
+      "scoreB": -0.23361,
+      "mutations": [
+        "FREEZE cZAMA",
+        "FREEZE cPENDLE",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 574
+    },
+    {
+      "wave": 2,
+      "scenario": "identical baskets -> draw",
+      "table": 1,
+      "a": "0xF0a80b3eecB70BA601Ac1508fF665cb8079A966B",
+      "b": "0x1a1f0928b148405bBF1721C2864142Be447C4146",
+      "ok": true,
+      "id": "16",
+      "outcome": "DRAW",
+      "scoreA": 0.30308,
+      "scoreB": 0.30308,
+      "mutations": [
+        "FREEZE cPENDLE",
+        "DOUBLE cPENDLE",
+        "SWAP cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.00",
+      "deltaB": "+0.00",
+      "expectedDeltaA": "+0.00",
+      "expectedDeltaB": "+0.00",
+      "seconds": 472
+    },
+    {
+      "wave": 2,
+      "scenario": "identical baskets -> draw",
+      "table": 0,
+      "a": "0xc2217551A758a0a205246a1b3eF9Eb5e07b57CB5",
+      "b": "0xf5BD662D5488be6395452E625e069809cB958A08",
+      "ok": true,
+      "id": "19",
+      "outcome": "DRAW",
+      "scoreA": 0.1044,
+      "scoreB": 0.1044,
+      "mutations": [
+        "FREEZE cWBTC",
+        "SWAP cWETH",
+        "DOUBLE cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.00",
+      "deltaB": "+0.00",
+      "expectedDeltaA": "+0.00",
+      "expectedDeltaB": "+0.00",
+      "seconds": 514
+    },
+    {
+      "wave": 2,
+      "scenario": "B never drafts -> A wins by forfeit",
+      "table": 1,
+      "a": "0x0Db7b904C8825FD521FBaCE2DD96Dd4f6DFD9faE",
+      "b": "0x36cbfC18718c729232A2151E385DFaE72b83ba60",
+      "ok": true,
+      "id": "18",
+      "outcome": "A_WINS",
+      "scoreA": 0,
+      "scoreB": 0,
+      "mutations": [],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "seconds": 278
+    },
+    {
+      "wave": 2,
+      "scenario": "A never drafts -> B wins by forfeit",
+      "table": 2,
+      "a": "0xBFBe50685054807f9140526459b24Bd9690b83c1",
+      "b": "0x766332C07A26Fa539a1497122173037C6a5F7384",
+      "ok": true,
+      "id": "15",
+      "outcome": "B_WINS",
+      "scoreA": 0,
+      "scoreB": 0,
+      "mutations": [],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "seconds": 242
+    },
+    {
+      "wave": 2,
+      "scenario": "nobody drafts -> draw",
+      "table": 0,
+      "a": "0xbf5d557f6B24D6989B7B8b32e6dFA72a4931E677",
+      "b": "0x7B19B6Ce3c43248A64C0C9E54AB4b117b4697432",
+      "ok": true,
+      "id": "14",
+      "outcome": "DRAW",
+      "scoreA": 0,
+      "scoreB": 0,
+      "mutations": [],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.00",
+      "deltaB": "+0.00",
+      "expectedDeltaA": "+0.00",
+      "expectedDeltaB": "+0.00",
+      "seconds": 242
+    },
+    {
+      "wave": 2,
+      "scenario": "A invalid basket -> B wins",
+      "table": 1,
+      "a": "0x2b9BF3073557d9C1E6ea9Ce8305a76560bF94A4d",
+      "b": "0x52e27b7320a6Cb9872ce6bAc957c774135cEAfca",
+      "ok": true,
+      "id": "21",
+      "outcome": "B_WINS",
+      "scoreA": 0.07165,
+      "scoreB": 0.065605,
+      "mutations": [
+        "FREEZE cXAUt",
+        "SWAP cWETH",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 599
+    },
+    {
+      "wave": 2,
+      "scenario": "B invalid basket -> A wins",
+      "table": 2,
+      "a": "0x1410091c1Cf757F4e9eB3A3B1EAc5e523C27D049",
+      "b": "0xCc80369F56aAa42c20CD2Ea68aCecD5670DEacD5",
+      "ok": true,
+      "id": "17",
+      "outcome": "A_WINS",
+      "scoreA": 0.03537,
+      "scoreB": -0.35685,
+      "mutations": [
+        "FREEZE cXAUt",
+        "DOUBLE cWETH",
+        "DOUBLE cWETH"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+18.00",
+      "deltaB": "-20.00",
+      "expectedDeltaA": "+18.00",
+      "expectedDeltaB": "-20.00",
+      "basketMinted": true,
+      "seconds": 541
+    },
+    {
+      "wave": 2,
+      "scenario": "unfunded seat -> void",
+      "table": 1,
+      "a": "0x1B6bB70F49E9597991EAfd303f3a1A43E90BDFD7",
+      "b": "0x543E0828C455f0c5E41f35326F27C5493572ADaC",
+      "ok": true,
+      "id": "20",
+      "outcome": "VOID",
+      "scoreA": 0.25844,
+      "scoreB": 0.15536,
+      "mutations": [
+        "DOUBLE cXAUt",
+        "DOUBLE cPENDLE",
+        "SWAP cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.00",
+      "deltaB": "+0.00",
+      "expectedDeltaA": "+0.00",
+      "expectedDeltaB": "+0.00",
+      "seconds": 575
+    },
+    {
+      "wave": 3,
+      "scenario": "random t0 +rebalance",
+      "table": 0,
+      "a": "0xF0a80b3eecB70BA601Ac1508fF665cb8079A966B",
+      "b": "0x1a1f0928b148405bBF1721C2864142Be447C4146",
+      "ok": true,
+      "id": "27",
+      "outcome": "B_WINS",
+      "scoreA": -0.112765,
+      "scoreB": -0.043985,
+      "mutations": [
+        "DOUBLE cWBTC",
+        "FREEZE cXAUt",
+        "DOUBLE cZAMA"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-1.00",
+      "deltaB": "+0.90",
+      "expectedDeltaA": "-1.00",
+      "expectedDeltaB": "+0.90",
+      "basketMinted": true,
+      "seconds": 577
+    },
+    {
+      "wave": 3,
+      "scenario": "random t1",
+      "table": 1,
+      "a": "0xc2217551A758a0a205246a1b3eF9Eb5e07b57CB5",
+      "b": "0xf5BD662D5488be6395452E625e069809cB958A08",
+      "ok": true,
+      "id": "23",
+      "outcome": "B_WINS",
+      "scoreA": -0.009735,
+      "scoreB": 3.6182,
+      "mutations": [
+        "DOUBLE cWBTC",
+        "FREEZE cZAMA",
+        "FREEZE cWBTC"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 519
+    },
+    {
+      "wave": 3,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0x0Db7b904C8825FD521FBaCE2DD96Dd4f6DFD9faE",
+      "b": "0x36cbfC18718c729232A2151E385DFaE72b83ba60",
+      "ok": true,
+      "id": "26",
+      "outcome": "B_WINS",
+      "scoreA": -0.17101,
+      "scoreB": 0.33357,
+      "mutations": [
+        "SWAP ctGBP",
+        "FREEZE cWETH",
+        "DOUBLE cWBTC"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 577
+    },
+    {
+      "wave": 3,
+      "scenario": "random t2",
+      "table": 2,
+      "a": "0xBFBe50685054807f9140526459b24Bd9690b83c1",
+      "b": "0x766332C07A26Fa539a1497122173037C6a5F7384",
+      "ok": true,
+      "id": "28",
+      "outcome": "B_WINS",
+      "scoreA": -0.22725,
+      "scoreB": 1.545625,
+      "mutations": [
+        "FREEZE cXAUt",
+        "DOUBLE cWBTC",
+        "DOUBLE cWETH"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 612
+    },
+    {
+      "wave": 3,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0xbf5d557f6B24D6989B7B8b32e6dFA72a4931E677",
+      "b": "0x7B19B6Ce3c43248A64C0C9E54AB4b117b4697432",
+      "ok": true,
+      "id": "25",
+      "outcome": "B_WINS",
+      "scoreA": -0.053815,
+      "scoreB": 2.22364,
+      "mutations": [
+        "DOUBLE cXAUt",
+        "DOUBLE cWBTC",
+        "SWAP cWBTC"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 577
+    },
+    {
+      "wave": 3,
+      "scenario": "random t0",
+      "table": 0,
+      "a": "0x2b9BF3073557d9C1E6ea9Ce8305a76560bF94A4d",
+      "b": "0x52e27b7320a6Cb9872ce6bAc957c774135cEAfca",
+      "ok": true,
+      "id": "24",
+      "outcome": "A_WINS",
+      "scoreA": 2.66233,
+      "scoreB": 0.05808,
+      "mutations": [
+        "DOUBLE cPENDLE",
+        "SWAP cWETH",
+        "FREEZE cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.90",
+      "deltaB": "-1.00",
+      "expectedDeltaA": "+0.90",
+      "expectedDeltaB": "-1.00",
+      "basketMinted": true,
+      "seconds": 504
+    },
+    {
+      "wave": 3,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0x1410091c1Cf757F4e9eB3A3B1EAc5e523C27D049",
+      "b": "0xCc80369F56aAa42c20CD2Ea68aCecD5670DEacD5",
+      "ok": true,
+      "id": "29",
+      "outcome": "A_WINS",
+      "scoreA": -0.11384,
+      "scoreB": -0.45799,
+      "mutations": [
+        "FREEZE cXAUt",
+        "DOUBLE cPENDLE",
+        "SWAP cZAMA"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "basketMinted": true,
+      "seconds": 600
+    },
+    {
+      "wave": 3,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0x1B6bB70F49E9597991EAfd303f3a1A43E90BDFD7",
+      "b": "0x9F82Ae61fF2722e509F30240647105C210B82403",
+      "ok": true,
+      "id": "22",
+      "outcome": "B_WINS",
+      "scoreA": 0.0096,
+      "scoreB": 3.15918,
+      "mutations": [
+        "DOUBLE cXAUt",
+        "FREEZE cPENDLE",
+        "FREEZE cWETH"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 519
+    },
+    {
+      "wave": 4,
+      "scenario": "random t0 +rebalance",
+      "table": 0,
+      "a": "0xF0a80b3eecB70BA601Ac1508fF665cb8079A966B",
+      "b": "0x1a1f0928b148405bBF1721C2864142Be447C4146",
+      "ok": true,
+      "id": "31",
+      "outcome": "A_WINS",
+      "scoreA": -1.090475,
+      "scoreB": -1.89538,
+      "mutations": [
+        "FREEZE cWETH",
+        "DOUBLE ctGBP",
+        "SWAP cPENDLE"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.90",
+      "deltaB": "-1.00",
+      "expectedDeltaA": "+0.90",
+      "expectedDeltaB": "-1.00",
+      "basketMinted": true,
+      "seconds": 515
+    },
+    {
+      "wave": 4,
+      "scenario": "random t1",
+      "table": 1,
+      "a": "0xc2217551A758a0a205246a1b3eF9Eb5e07b57CB5",
+      "b": "0xf5BD662D5488be6395452E625e069809cB958A08",
+      "ok": true,
+      "id": "35",
+      "outcome": "B_WINS",
+      "scoreA": -0.11092,
+      "scoreB": -0.02656,
+      "mutations": [
+        "FREEZE cZAMA",
+        "SWAP cZAMA",
+        "DOUBLE cWBTC"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 612
+    },
+    {
+      "wave": 4,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0x0Db7b904C8825FD521FBaCE2DD96Dd4f6DFD9faE",
+      "b": "0x36cbfC18718c729232A2151E385DFaE72b83ba60",
+      "ok": true,
+      "id": "30",
+      "outcome": "A_WINS",
+      "scoreA": 0.25279,
+      "scoreB": 0.08213,
+      "mutations": [
+        "FREEZE cZAMA",
+        "SWAP cWBTC",
+        "SWAP ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "basketMinted": true,
+      "seconds": 505
+    },
+    {
+      "wave": 4,
+      "scenario": "random t2",
+      "table": 2,
+      "a": "0xBFBe50685054807f9140526459b24Bd9690b83c1",
+      "b": "0x766332C07A26Fa539a1497122173037C6a5F7384",
+      "ok": true,
+      "id": "32",
+      "outcome": "B_WINS",
+      "scoreA": -0.83637,
+      "scoreB": -0.72371,
+      "mutations": [
+        "FREEZE cPENDLE",
+        "DOUBLE cWBTC",
+        "FREEZE cWETH"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 515
+    },
+    {
+      "wave": 4,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0xbf5d557f6B24D6989B7B8b32e6dFA72a4931E677",
+      "b": "0x7B19B6Ce3c43248A64C0C9E54AB4b117b4697432",
+      "ok": true,
+      "id": "36",
+      "outcome": "B_WINS",
+      "scoreA": -0.1557,
+      "scoreB": -0.131755,
+      "mutations": [
+        "FREEZE cXAUt",
+        "DOUBLE cZAMA",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 639
+    },
+    {
+      "wave": 4,
+      "scenario": "random t0",
+      "table": 0,
+      "a": "0x2b9BF3073557d9C1E6ea9Ce8305a76560bF94A4d",
+      "b": "0x52e27b7320a6Cb9872ce6bAc957c774135cEAfca",
+      "ok": true,
+      "id": "33",
+      "outcome": "A_WINS",
+      "scoreA": -0.171665,
+      "scoreB": -0.21196,
+      "mutations": [
+        "DOUBLE cXAUt",
+        "SWAP cWBTC",
+        "FREEZE cPENDLE"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.90",
+      "deltaB": "-1.00",
+      "expectedDeltaA": "+0.90",
+      "expectedDeltaB": "-1.00",
+      "basketMinted": true,
+      "seconds": 612
+    },
+    {
+      "wave": 4,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0x1410091c1Cf757F4e9eB3A3B1EAc5e523C27D049",
+      "b": "0xCc80369F56aAa42c20CD2Ea68aCecD5670DEacD5",
+      "ok": true,
+      "id": "37",
+      "outcome": "A_WINS",
+      "scoreA": -0.117925,
+      "scoreB": -0.20805,
+      "mutations": [
+        "DOUBLE cWETH",
+        "FREEZE ctGBP",
+        "FREEZE cPENDLE"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "basketMinted": true,
+      "seconds": 649
+    },
+    {
+      "wave": 4,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0x1B6bB70F49E9597991EAfd303f3a1A43E90BDFD7",
+      "b": "0x9F82Ae61fF2722e509F30240647105C210B82403",
+      "ok": true,
+      "id": "34",
+      "outcome": "A_WINS",
+      "scoreA": -0.053995,
+      "scoreB": -0.19043,
+      "mutations": [
+        "DOUBLE ctGBP",
+        "SWAP cZAMA",
+        "FREEZE cZAMA"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+18.00",
+      "deltaB": "-20.00",
+      "expectedDeltaA": "+18.00",
+      "expectedDeltaB": "-20.00",
+      "basketMinted": true,
+      "seconds": 612
+    }
+  ]
+}

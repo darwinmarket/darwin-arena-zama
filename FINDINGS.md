@@ -25,6 +25,20 @@ on-chain test battery report is at the end.
 | F15 | The battery read a balance "before" a duel while the RPC still showed the pre-bankroll state, reporting a +1000 cUSDC delta on a cancelled match (a measurement artefact; the refund itself was correct). | Sepolia battery | "Before" balances are also read once the RPC view has settled. |
 | F16 | The headless browser round against the hosted app hung at the first signature: Chrome's Local Network Access checks block a public https page from calling the localhost signer proxy used as test wallet (a real wallet extension is not affected). Port 8546 was also taken by another local node. | e2e harness | The test browser disables those checks; the proxy listens on 127.0.0.1:8547 and answers private-network preflights. |
 | F17 | While a match was settled but not yet finalized, the result's share card already said "Extinct" (it read the not-yet-known outcome as a loss), and the e2e script took that line for the verdict. | Hosted app, Sepolia | The card says "Verdict pending" until finalization; the e2e waits for the exact verdict headline. |
+| F18 | The battery re-read a finalized match from a lagging RPC node and saw outcome 0 (DRAW) for match #47 that the keeper had finalized as A wins; the payout check then failed (a measurement artefact). | Sepolia battery 2 | The outcome is read from the same view that shows the match finalized. |
+| F19 | The keeper's price push still used a raw `tx.wait()`: one transaction dropped by the public RPC left a nonce gap, 8 later transactions queued behind it and the keeper froze for 13 min, so wave 2 of battery 2 timed out. | Sepolia battery 2 | The push goes through `send` (3 min receipt timeout), the gaps were filled, and `npm run sweep` finished every escrowed match of that deployment. |
+| F20 | The Pyth API key is only entitled to some feeds (ETH/USD, WBTC/USD answer 200; ZAMA, XAUT, PENDLE, GBP answer 403 "Not entitled"). | Pyth | `pushPyth` takes Pyth-verified prices where available (`pythMask`) and bounded fallback prices for the rest; the route skips non-entitled feeds. |
+
+## Serverless play (nothing running on our side)
+
+With the keeper and bot stopped for the deployment under test, a headless browser played full
+rounds on Sepolia against the **in-browser practice bot**, the player's browser doing every keeper
+duty (autopilot) and pushing the prices:
+
+| Run | Where | Result |
+| --- | --- | --- |
+| Production build, local server | `next start` with `PYTH_API_KEY` | practice bot offered at 2 min, matched, both baskets encrypted in 16 s, Pyth rounds pushed by the browser (ETH, WBTC verified), 3 mutations revealed and applied with KMS proofs by the autopilot, settled and finalized by the autopilot: SURVIVED +9.50 cUSDC, 0 console errors (match #1) |
+| **Hosted** | https://darwin.market/arena-zama | same flow end to end: SURVIVED (-0.146 % vs -0.151 %), +9.50 cUSDC, "Mint this basket" offered, 0 console errors |
 
 ## On-chain test battery (Sepolia)
 
@@ -55,5 +69,23 @@ cancelled-match check in that run failed on a stale "before" read (F15), not on 
 **Browser round on the hosted app** (https://darwin.market/arena-zama, Sepolia, test wallet via
 `e2e/signer-proxy.mjs`): connect, faucet, balance decrypted, join, bot matched, encrypted draft,
 live duel with 3 SWAP mutations and a bot rebalance, settle; 0 console errors (match #43).
+
+**Second full run (new gamer handles, 33 duels on the previous arena `0x39F0…19dB`): 22 / 33 PASS.**
+All 11 failures trace to the keeper freeze (F19) and the stale outcome read (F18), not to the
+contracts: 5 wave-2 duels timed out while the keeper was frozen, then reached exactly the expected
+outcomes once it resumed (#53 draw, #54 B wins, #55 A wins, #59 draw, #60 void); #47 was a stale
+read of an A win; the wave-3 "payout mismatch" draws were measured while the delayed wave-2
+refunds landed on the same wallets (no price rounds while the keeper was frozen, hence draws).
+Afterwards every match of that arena is finalized (73) or cancelled (3): no stake left in escrow.
+Fixes: F18 and F19 above.
+
+**Third full run, current deployment** (arena `0xfa19…0F07`, Pyth oracle, fixed keeper, gamer
+handles): **34 / 34 PASS**, including the new **join race** (two players join the same waiting
+match at the same instant: exactly one fills it, the other transparently opens a new match and
+withdraws it, the original match draws by timeout, every stake refunded) and the cancelled open
+match. Outcomes: 12 A wins, 16 B wins, 4 draws, 1 void; 87 mutations (35 DOUBLE, 33 FREEZE,
+19 SWAP) with KMS proofs; price rounds posted as Pyth updates (ETH, WBTC verified, others bounded);
+26 baskets minted. No rebalance found a window under 8 concurrent duels (F14; covered by the
+dedicated rebalance wave above). Deployer balance after all runs: 4.66 SepETH.
 
 Raw results: `ops/battery-results/`.
