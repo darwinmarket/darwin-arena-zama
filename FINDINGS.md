@@ -17,3 +17,30 @@ on-chain test battery report is at the end.
 | F8 | The FHEVM mock client imports the Node build of the relayer SDK (`fs`), which breaks the browser bundle; wagmi's connector barrel pulled optional SDKs. | Front, local | Webpack alias to the web build + `initSDK()` before creating the mock; `injected` imported from `@wagmi/core`. |
 | F9 | `ERC7984.confidentialTransferFrom` moves 0 instead of reverting on insufficient balance, so an unfunded player could take a seat for free. | Design | The arena keeps the encrypted transferred amount and an encrypted `funded` flag; an unfunded match is voided and refunds exactly what was paid. Covered by tests. |
 | F10 | `FHE.asEuint32(0)` trivial encryptions return the same handle within a transaction, so both players were allowed on the same zero score handle at duel start (harmless: it is zero). | Tests | Score handles are re-created at the first checkpoint; the ACL test checks after a checkpoint. |
+| F11 | Right after `revealMutation`, the relayer can answer "handle is not allowed for public decryption" for a few seconds: the gateway has not yet seen the ACL change. | Sepolia battery | The keeper simply retries on its next tick (4 s); the applied mutation is still bound to the committed handle by the KMS proof. |
+| F12 | Keeper logs showed `execution reverted (unknown custom error)` when a step raced a stale view, which made runs hard to audit. | Sepolia battery | Custom errors are decoded with the arena ABI in logs (e.g. `MutationNotDue(5, 1)`). |
+| F13 | The battery's rebalance window (only between 75 s and 105 s) was too narrow once 8 duels shared one keeper: the first mutation often landed after 105 s, so no rebalance was sent (0 in the first full run). | Sepolia battery | Rebalances are attempted in both quiet windows (after the 1st and 2nd mutations, up to 35 s before the next one); a dedicated rebalance wave was run. |
+
+## On-chain test battery (Sepolia)
+
+`ops/src/battery.ts` on the live deployment (arena `0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB`,
+stakes in Zama's cUSDCMock), 16 fresh players + 1 unfunded wallet, keeper running without the bot.
+Each duel is checked end to end: outcome vs scenario, and both players' cUSDC balances
+**user-decrypted** before and after against the exact expected payout (winner +0.9 x stake, loser
+-stake, draw and void 0). Winners then mint their basket as Zama confidential tokens.
+
+**Full run (4 waves of 8 concurrent duels + a cancelled open match): 33 / 33 PASS.**
+
+| Metric | Value |
+| --- | --- |
+| Duels | 33 (32 played across tables 1 / 5 / 20 cUSDC + 1 cancelled open match) |
+| Outcomes | 17 A wins, 11 B wins, 3 draws, 1 void |
+| Scenario checks | forfeit A / forfeit B, nobody drafting (draw), identical baskets x2 (draw), invalid basket A / B (loses), unfunded seat (void, refunds), cancelled open match (refund): all PASS |
+| Payout checks | 33 / 33 exact (decrypted balances) |
+| Mutations applied | 87 (28 DOUBLE, 27 FREEZE, 32 SWAP), all with on-chain KMS proof checks |
+| Baskets minted | 26 (every winner of a played duel), real confidential transfers of the six tokens |
+| Concurrency | 8 duels in parallel per wave, one keeper |
+| Duel wall time | 195 s (forfeit) to 688 s, typically 8 to 10 min including draft, settle and finalize |
+| Sepolia ETH | 0.36 ETH spent by the deployer (mostly gas sent to the 17 wallets), 4.67 left |
+
+Raw results: `ops/battery-results/`.
