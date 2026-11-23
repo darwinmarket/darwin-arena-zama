@@ -124,7 +124,7 @@ interface Session {
 }
 const SESSION_DAYS = 1;
 const sessionKey = (user: string) => `darwin-arena:fhe-session:${CHAIN.id}:${user.toLowerCase()}`;
-const DECRYPT_CONTRACTS = () => [ADDRESSES.DarwinArena, ADDRESSES.ConfidentialUSDC];
+const DECRYPT_CONTRACTS = () => [ADDRESSES.DarwinArena, ADDRESSES.StakeToken];
 
 export function hasSession(user: string): boolean {
   return !!loadSession(user);
