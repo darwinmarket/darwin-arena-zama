@@ -67,7 +67,8 @@
     "deploy:localhost": "hardhat deploy --network localhost && npm run export",
     "deploy:sepolia": "hardhat deploy --network sepolia && npm run export",
     "verify:sepolia": "hardhat etherscan-verify --network sepolia",
-    "export": "ts-node scripts/export.ts"
+    "export": "ts-node scripts/export.ts",
+    "verify:sourcify": "ts-node scripts/sourcify.ts"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",
