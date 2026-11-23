@@ -12,7 +12,8 @@ Built on the **Zama Protocol (FHEVM)** for the Zama Developer Program, Season 5:
 Everything that would break the game if it were public is encrypted: baskets, rebalances, scores,
 upcoming mutations, stakes and balances.
 
-- **Play**: https://darwin-arena-zama.vercel.app (Sepolia)
+**Play it:** https://darwin.market/arena-zama (Sepolia)
+
 - **Network**: Ethereum Sepolia (Zama Protocol testnet)
 - **Stakes**: Zama's own `cUSDCMock` (ERC-7984), resolved and validated through Zama's Wrappers Registry
 - **Front**: Next.js 15 + wagmi/viem + Zama relayer SDK
@@ -53,7 +54,7 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
 
 ## How to play (judges)
 
-1. Open https://darwin-arena-zama.vercel.app, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
+1. Open https://darwin.market/arena-zama, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
 2. Click **+100 cUSDC**: the faucet mints USDCMock and wraps it into Zama's cUSDCMock for you. Click
    the locked balance to decrypt it locally (one EIP-712 signature per day).
 3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Find a match**. The first time, approve the arena
@@ -216,6 +217,22 @@ npm run dev -- -p 3041                           # front (defaults to Sepolia)
 
 Keys are read from `~/.config/zama/{deployer,keeper,bot}.key` (or `DEPLOYER_KEY`, `KEEPER_KEY`,
 `BOT_KEY`); they are never committed. `RPC_URL` overrides the public RPC.
+
+### Hosting
+
+The live front is a static Next.js build served at `darwin.market/arena-zama`, built with
+`NEXT_PUBLIC_BASE_PATH=/arena-zama` (see `next.config.ts`); public files used in plain `<img>` /
+`Image()` go through `src/lib/asset.ts` so they pick up the prefix. Locally the variable stays unset
+and the app lives at `/`. Build-time variables (all public, no key in the front):
+
+| Variable | Default | |
+| --- | --- | --- |
+| `NEXT_PUBLIC_BASE_PATH` | unset | `/arena-zama` for the hosted build |
+| `NEXT_PUBLIC_CHAIN` | `sepolia` | `localhost` for the local FHEVM mock |
+| `NEXT_PUBLIC_SEPOLIA_RPC` | `https://ethereum-sepolia-rpc.publicnode.com` | read RPC (writes go through the wallet) |
+
+Contract addresses come from `src/lib/chain/deployments.json` (committed); the relayer SDK is
+loaded from Zama's CDN.
 
 ## Browser end-to-end
 
