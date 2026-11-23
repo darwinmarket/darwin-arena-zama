@@ -2310,6 +2310,11 @@ export const ArenaPriceOracleAbi = [
         "internalType": "bytes[]",
         "name": "updateData",
         "type": "bytes[]"
+      },
+      {
+        "internalType": "uint64[6]",
+        "name": "fallbackPrices",
+        "type": "uint64[6]"
       }
     ],
     "name": "pushPyth",
@@ -2370,6 +2375,25 @@ export const ArenaPriceOracleAbi = [
         "internalType": "uint256",
         "name": "",
         "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "roundId",
+        "type": "uint256"
+      }
+    ],
+    "name": "roundPythMask",
+    "outputs": [
+      {
+        "internalType": "uint8",
+        "name": "",
+        "type": "uint8"
       }
     ],
     "stateMutability": "view",
