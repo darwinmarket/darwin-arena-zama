@@ -10,9 +10,11 @@ import {PythStructs} from "@pythnetwork/pyth-sdk-solidity/PythStructs.sol";
 ///         (index 0..5 = cWETH, cWBTC, cZAMA, cXAUt, cPENDLE, ctGBP underlyings).
 ///
 /// Three ways to append a round, each tagged with its source:
-///  - `pushPyth` (anyone, trustless): a signed Pyth Hermes update is posted to the Pyth contract
-///    (Wormhole-verified) and the six fresh Pyth prices become the round. This is how players'
-///    browsers keep prices moving with nothing running on our side.
+///  - `pushPyth` (anyone): a signed Pyth Hermes update is posted to the Pyth contract
+///    (Wormhole-verified); every asset with a fresh Pyth price takes it (trustless). An asset
+///    whose feed is not in the update (e.g. not covered by the API plan) takes the caller's
+///    fallback price under the public bounds below. `pythMask` records which assets were
+///    Pyth-verified. This is how players' browsers keep prices moving with nothing running.
 ///  - `pushPrices` (authorised keepers): the optional keeper's market-data push.
 ///  - `pushPublic` (anyone, bounded fallback): when Pyth is unavailable, a player may push public
 ///    market prices, but only every `PUBLIC_MIN_SPACING` seconds, each within +/-1 % of the last
@@ -39,6 +41,7 @@ contract ArenaPriceOracle is Ownable2Step {
     struct Round {
         uint64 timestamp;
         uint8 source;
+        uint8 pythMask; // bit i set = asset i priced by a verified Pyth update
         uint64[6] prices;
     }
 
@@ -81,20 +84,32 @@ contract ArenaPriceOracle is Ownable2Step {
     /// @notice Keeper round from market data.
     function pushPrices(uint64[6] calldata prices) external onlyUpdater returns (uint256) {
         for (uint256 i; i < ASSET_COUNT; ++i) if (prices[i] == 0) revert ZeroPrice(i);
-        return _append(prices, SOURCE_KEEPER);
+        return _append(prices, SOURCE_KEEPER, 0);
     }
 
-    /// @notice Trustless round: posts a Pyth Hermes update (pays the Pyth fee, refunds the rest)
-    ///         and records the six fresh Pyth prices. Callable by anyone.
-    function pushPyth(bytes[] calldata updateData) external payable returns (uint256 roundId) {
+    /// @notice Posts a Pyth Hermes update (pays the Pyth fee, refunds the rest) and records a round:
+    ///         fresh Pyth prices where available, the caller's bounded fallback elsewhere.
+    function pushPyth(bytes[] calldata updateData, uint64[6] calldata fallbackPrices) external payable returns (uint256 roundId) {
         uint256 fee = pyth.getUpdateFee(updateData);
         pyth.updatePriceFeeds{value: fee}(updateData);
         uint64[6] memory prices;
+        uint8 mask;
+        Round storage last = _rounds.length == 0 ? _emptyRound() : _rounds[_rounds.length - 1];
         for (uint256 i; i < ASSET_COUNT; ++i) {
-            PythStructs.Price memory p = pyth.getPriceNoOlderThan(_feedIds[i], PYTH_MAX_AGE);
-            prices[i] = _toFixed10(p, i);
+            try pyth.getPriceNoOlderThan(_feedIds[i], PYTH_MAX_AGE) returns (PythStructs.Price memory p) {
+                prices[i] = _toFixed10(p, i);
+                mask |= uint8(1 << i);
+            } catch {
+                // not in this update: bounded fallback, like a public round
+                if (_rounds.length == 0) revert NoRounds();
+                if (block.timestamp < last.timestamp + PUBLIC_MIN_SPACING) revert TooSoon(last.timestamp + PUBLIC_MIN_SPACING);
+                if (fallbackPrices[i] == 0) revert ZeroPrice(i);
+                if (!_within(fallbackPrices[i], last.prices[i], PUBLIC_MAX_MOVE_BPS)) revert PriceJump(i);
+                prices[i] = fallbackPrices[i];
+            }
         }
-        roundId = _append(prices, SOURCE_PYTH);
+        if (mask == 0) revert BadPythPrice(ASSET_COUNT);
+        roundId = _append(prices, SOURCE_PYTH, mask);
         lastPythRoundPlusOne = roundId + 1;
         if (msg.value > fee) {
             (bool ok, ) = msg.sender.call{value: msg.value - fee}("");
@@ -112,9 +127,9 @@ contract ArenaPriceOracle is Ownable2Step {
         for (uint256 i; i < ASSET_COUNT; ++i) {
             if (prices[i] == 0) revert ZeroPrice(i);
             if (!_within(prices[i], last.prices[i], PUBLIC_MAX_MOVE_BPS)) revert PriceJump(i);
-            if (!_within(prices[i], pythRound.prices[i], PUBLIC_MAX_PYTH_DRIFT_BPS)) revert PriceJump(i);
+            if ((pythRound.pythMask >> i) & 1 == 1 && !_within(prices[i], pythRound.prices[i], PUBLIC_MAX_PYTH_DRIFT_BPS)) revert PriceJump(i);
         }
-        return _append(prices, SOURCE_PUBLIC);
+        return _append(prices, SOURCE_PUBLIC, 0);
     }
 
     // ---------------------------------------------------------------- views
@@ -141,6 +156,11 @@ contract ArenaPriceOracle is Ownable2Step {
         return _rounds[roundId].source;
     }
 
+    /// @notice Bit i set when asset i of the round was priced by a verified Pyth update.
+    function roundPythMask(uint256 roundId) external view returns (uint8) {
+        return _rounds[roundId].pythMask;
+    }
+
     function latest() external view returns (uint256 roundId, uint64 timestamp, uint64[6] memory prices) {
         roundId = latestRoundId();
         Round storage r = _rounds[roundId];
@@ -163,10 +183,16 @@ contract ArenaPriceOracle is Ownable2Step {
 
     // ---------------------------------------------------------------- internals
 
-    function _append(uint64[6] memory prices, uint8 source) private returns (uint256 roundId) {
+    function _append(uint64[6] memory prices, uint8 source, uint8 pythMask) private returns (uint256 roundId) {
         roundId = _rounds.length;
-        _rounds.push(Round({timestamp: uint64(block.timestamp), source: source, prices: prices}));
+        _rounds.push(Round({timestamp: uint64(block.timestamp), source: source, pythMask: pythMask, prices: prices}));
         emit PricesPushed(roundId, uint64(block.timestamp), prices, source);
+    }
+
+    Round private _empty;
+
+    function _emptyRound() private view returns (Round storage) {
+        return _empty;
     }
 
     /// @dev Pyth price (mantissa x 10^expo) -> 10-decimal fixed point.
