@@ -70,10 +70,13 @@ async function createSepolia(): Promise<FheInstance> {
 }
 
 async function createLocal(): Promise<FheInstance> {
-  const [{ MockFhevmInstance, contracts }, { JsonRpcProvider }] = await Promise.all([
+  const [{ MockFhevmInstance, contracts }, { JsonRpcProvider }, { initSDK }] = await Promise.all([
     import("@fhevm/mock-utils"),
     import("ethers"),
+    import("@zama-fhe/relayer-sdk/web"),
   ]);
+  // the mock reuses the SDK's KMS keypair / EIP-712 helpers, which live in WASM
+  await initSDK();
   const provider = new JsonRpcProvider("http://127.0.0.1:8545", CHAIN.id, { staticNetwork: true, cacheTimeout: -1 });
   const meta = (await provider.send("fhevm_relayer_metadata", [])) as {
     ACLAddress: `0x${string}`;
