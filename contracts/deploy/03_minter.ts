@@ -50,6 +50,6 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
 };
 
 export default func;
-func.id = "deploy_basket_minter";
+func.id = "deploy_basket_minter_v2";
 func.tags = ["BasketMinter"];
 func.dependencies = ["DarwinArena", "Mirrors"];
