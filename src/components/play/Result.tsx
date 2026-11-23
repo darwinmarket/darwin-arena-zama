@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PlayerCard } from "@/components/PlayerCard";
-import { Panel, pct, pctFine } from "@/components/ui";
+import { Panel, pct } from "@/components/ui";
 import {
   HAS_MINTER,
   finalize as finalizeTx,
@@ -67,6 +67,7 @@ export function Result({
   }, [address, matchId, decrypt]);
   const outcome = { myScore, oppScore, myBasket };
   const prize = (stake * 2 * 0.95).toFixed(2);
+  const tone = !finalized ? "#ffc861" : won ? "#3dff8a" : draw || void_ ? "#ffc861" : "#ff3b5c";
 
   // Anyone can push the last steps if the keeper is slow: settle, then finalize with the KMS proof.
   const [busy, setBusy] = useState<string | null>(null);
@@ -98,45 +99,61 @@ export function Result({
 
   return (
     <div className="space-y-5">
-      <div className="rounded-3xl bg-neutral-900 py-10 text-center">
+      <div
+        className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#120a24]/90 px-6 py-10 text-center backdrop-blur-xl"
+        style={{ boxShadow: `0 0 80px -30px ${tone}` }}
+      >
+        <div className="pointer-events-none absolute inset-x-8 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${tone}, transparent)` }} />
         {!finalized ? (
           <>
-            <div className="text-5xl font-black italic text-amber-400">
-              {status === MatchStatus.Settled ? "DECRYPTING THE VERDICT" : "THE BELL RANG"}
+            <div className="font-display text-5xl font-bold uppercase italic tracking-wide text-[#ffc861] [text-shadow:0_0_30px_#ffc86166]">
+              {status === MatchStatus.Settled ? "Decrypting the verdict" : "The bell rang"}
             </div>
-            <p className="mx-auto mt-3 max-w-xl text-sm text-neutral-400">
+            {local && (
+            <div className="mt-4 font-display text-xl text-white/80">
+              Your score <span className="font-bold text-white">{pct(outcome.myScore)}</span> <span className="text-white/40">vs</span>{" "}
+              <span className="text-white/50">encrypted</span>
+            </div>
+            )}
+            <div className="mx-auto mt-4 h-1.5 w-56 overflow-hidden rounded-full bg-white/10">
+              <div className="arena-indeterminate h-full w-1/3 rounded-full bg-[#ffc861]" />
+            </div>
+            <p className="mx-auto mt-3 max-w-xl text-sm text-white/50">
               {status === MatchStatus.Settled
                 ? "The winner was chosen by an encrypted comparison and the pot already moved as encrypted transfers. The KMS is now publicly decrypting the outcome; the proof is checked on chain."
                 : "Waiting for the settlement transaction: final checkpoint at the last oracle round before the bell, encrypted comparison, encrypted payouts."}
             </p>
             {canNudge && (
-              <button onClick={nudge} disabled={busy !== null} className="mt-4 rounded-2xl bg-amber-500 px-5 py-2 font-black uppercase text-black disabled:opacity-50">
+              <button onClick={nudge} disabled={busy !== null} className="mt-4 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] px-5 py-2 font-display font-bold uppercase tracking-wider text-[#1a0c02] disabled:opacity-50">
                 {busy ?? (status === MatchStatus.Live ? "Settle now" : "Finalize now")}
               </button>
             )}
-            {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+            {error && <p className="mt-2 text-sm text-[#ff3b5c]">{error}</p>}
           </>
         ) : (
           <>
-            <div className={`text-7xl font-black italic ${won ? "text-green-400" : draw || void_ ? "text-amber-400" : "text-red-400"}`}>
-              {void_ ? "VOID" : draw ? "DRAW" : won ? "SURVIVED" : "EXTINCT"}
+            <div className="arena-pop font-display text-7xl font-bold uppercase italic tracking-wide md:text-8xl" style={{ color: tone, textShadow: `0 0 40px ${tone}88` }}>
+              {void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"}
             </div>
-            <div className="mt-3 text-2xl font-black">
-              {pctFine(outcome.myScore)} <span className="text-base text-neutral-400">vs</span> {pctFine(outcome.oppScore)}
+            <div className="mt-4 flex items-center justify-center gap-6 font-display">
+              <ScoreBlock label="You" value={outcome.myScore} />
+              <span className="text-lg text-white/40">vs</span>
+              <ScoreBlock label={rival.name} value={outcome.oppScore} />
             </div>
-            <div className="mt-2 text-neutral-400">
+            <div className="mt-3 text-white/60">
               {void_ ? (
                 "A seat was not funded: everyone got back exactly what they paid"
               ) : draw ? (
                 "Stake refunded"
               ) : (
                 <span className="flex justify-center gap-4">
-                  <span>{won ? `+${prize}` : `-${stake}`} cUSDC (encrypted transfer)</span>
-                  <span>{won ? `+${POINTS.win}` : POINTS.loss} PTS</span>
+                  <span className="font-bold" style={{ color: tone }}>{won ? `+${prize}` : `-${stake}`} cUSDC</span>
+                  <span className="text-white/40">encrypted transfer</span>
+                  <span className="font-bold text-white/80">{won ? `+${POINTS.win}` : POINTS.loss} RP</span>
                 </span>
               )}
             </div>
-            {match.forfeit && <div className="mt-1 text-xs text-neutral-500">Decided by forfeit: a basket was missing at the end of the draft.</div>}
+            {match.forfeit && <div className="mt-1 text-xs text-white/40">Decided by forfeit: a basket was missing at the end of the draft.</div>}
           </>
         )}
       </div>
@@ -147,8 +164,8 @@ export function Result({
             {won && !match.forfeit && HAS_MINTER && <MintBasket matchId={matchId} />}
             <Verify matchId={matchId} />
             <Action label="Share on X" onClick={() => shareOnX(won, outcome.myScore)} />
-            <Action label="Rematch" onClick={onRematch} />
-            <Link href="/menu" className="col-span-2 rounded-2xl bg-neutral-800 py-3 text-center font-black uppercase">
+            <Action label={finalized ? "Rematch" : "Play again"} primary onClick={onRematch} />
+            <Link href="/menu" className="col-span-2 rounded-2xl border border-white/15 bg-white/5 py-3 text-center font-display font-bold uppercase tracking-wider transition hover:bg-white/10">
               Back to dashboard
             </Link>
           </div>
@@ -156,17 +173,17 @@ export function Result({
 
         {/* Aperçu de la carte de partage */}
         <Panel title="Share card">
-          <div className="aspect-[16/9] rounded-2xl border border-neutral-700 bg-neutral-950 p-4">
-            <div className="mb-2 text-xs font-black uppercase text-neutral-400">Darwin Arena</div>
+          <div className="aspect-[16/9] rounded-2xl border border-white/10 bg-[#0b0716] p-4" style={{ boxShadow: `inset 0 0 60px -30px ${tone}` }}>
+            <div className="mb-2 font-display text-xs font-bold uppercase tracking-widest text-white/50">Darwin Arena · on Zama</div>
             <PlayerCard player={me} />
             <div className="mt-3 flex items-end justify-between">
               <div>
-                <div className="text-3xl font-black">{pctFine(outcome.myScore)}</div>
-                <div className="text-xs text-neutral-400">
+                <div className="font-display text-3xl font-bold" style={{ color: finalized ? tone : undefined }}>{pct(outcome.myScore)}</div>
+                <div className="text-xs text-white/50">
                   {!finalized ? "Verdict pending" : void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"} vs {rival.name}
                 </div>
               </div>
-              <div className="text-right text-xs text-neutral-400">
+              <div className="text-right text-xs text-white/60">
                 <div className="flex flex-wrap justify-end gap-1.5">
                   {outcome.myBasket.map((l) => (
                     <span key={l.symbol} className="rounded-md bg-white/10 px-1.5 py-0.5">
@@ -206,7 +223,7 @@ function MintBasket({ matchId }: { matchId: bigint }) {
     <button
       onClick={run}
       disabled={state === "busy" || state === "done"}
-      className="col-span-2 rounded-2xl bg-amber-500 py-3 font-black uppercase text-black disabled:opacity-60"
+      className="col-span-2 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] py-3 font-display font-bold uppercase tracking-wider text-[#1a0c02] disabled:opacity-60"
       title="Receive cWETH, cWBTC, cZAMA, cXAUt, cPENDLE and ctGBP in your basket's proportions, as encrypted transfers"
     >
       {state === "idle"
@@ -229,11 +246,11 @@ function shareOnX(won: boolean, score: number) {
 function Verify({ matchId }: { matchId: bigint }) {
   const url = addressUrl(ADDRESSES.DarwinArena);
   return url ? (
-    <a href={`${url}#events`} target="_blank" rel="noreferrer" className="rounded-2xl bg-neutral-800 py-3 text-center font-black uppercase" title={`Match #${matchId}: MutationApplied, MatchSettled and MatchFinalized events carry the KMS-verified values`}>
+    <a href={`${url}#events`} target="_blank" rel="noreferrer" className="rounded-2xl border border-white/15 bg-white/5 py-3 text-center font-display font-bold uppercase tracking-wider transition hover:bg-white/10" title={`Match #${matchId}: MutationApplied, MatchSettled and MatchFinalized events carry the KMS-verified values`}>
       Verify on Etherscan
     </a>
   ) : (
-    <span className="rounded-2xl bg-neutral-800 py-3 text-center font-black uppercase text-white/40">Local chain</span>
+    <span className="rounded-2xl border border-white/10 bg-white/5 py-3 text-center font-display font-bold uppercase text-white/40">Local chain</span>
   );
 }
 
@@ -241,9 +258,24 @@ function Action({ label, primary, onClick }: { label: string; primary?: boolean;
   return (
     <button
       onClick={onClick}
-      className={`rounded-2xl py-3 font-black uppercase ${primary ? "bg-amber-500 text-black" : "bg-neutral-800"}`}
+      className={`rounded-2xl py-3 font-display font-bold uppercase tracking-wider transition hover:brightness-110 ${
+        primary
+          ? "bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] text-[#1a0612] shadow-[0_10px_30px_-10px_#ff3fb4]"
+          : "border border-white/15 bg-white/5 hover:bg-white/10"
+      }`}
     >
       {label}
     </button>
+  );
+}
+
+function ScoreBlock({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="text-center">
+      <div className="text-3xl font-bold tabular-nums" style={{ color: value >= 0 ? "#3dff8a" : "#ff3b5c" }}>
+        {pct(value)}
+      </div>
+      <div className="max-w-[10rem] truncate text-xs uppercase tracking-widest text-white/50">{label}</div>
+    </div>
   );
 }
