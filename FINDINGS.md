@@ -70,4 +70,13 @@ cancelled-match check in that run failed on a stale "before" read (F15), not on 
 `e2e/signer-proxy.mjs`): connect, faucet, balance decrypted, join, bot matched, encrypted draft,
 live duel with 3 SWAP mutations and a bot rebalance, settle; 0 console errors (match #43).
 
+**Second full run (new gamer handles, 33 duels on the previous arena `0x39F0…19dB`): 22 / 33 PASS.**
+All 11 failures trace to the keeper freeze (F19) and the stale outcome read (F18), not to the
+contracts: 5 wave-2 duels timed out while the keeper was frozen, then reached exactly the expected
+outcomes once it resumed (#53 draw, #54 B wins, #55 A wins, #59 draw, #60 void); #47 was a stale
+read of an A win; the wave-3 "payout mismatch" draws were measured while the delayed wave-2
+refunds landed on the same wallets (no price rounds while the keeper was frozen, hence draws).
+Afterwards every match of that arena is finalized (73) or cancelled (3): no stake left in escrow.
+Fixes: F18 and F19 above; a third run on the current deployment follows.
+
 Raw results: `ops/battery-results/`.
