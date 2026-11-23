@@ -2,7 +2,7 @@
 
 Local:   NEXT_PUBLIC_CHAIN=localhost dev server on :3041 + hardhat node + keeper/bot
          python e2e/ui_round.py --fast
-Sepolia: e2e/signer-proxy.mjs on :8546 + keeper/bot running
+Sepolia: e2e/signer-proxy.mjs on :8547 + keeper/bot running
          python e2e/ui_round.py --sepolia
 Screenshots go to e2e/screens/.
 """
@@ -10,7 +10,7 @@ import json, os, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 
 SEPOLIA = "--sepolia" in sys.argv
-RPC = "http://127.0.0.1:8546" if SEPOLIA else "http://127.0.0.1:8545"
+RPC = "http://127.0.0.1:8547" if SEPOLIA else "http://127.0.0.1:8545"
 URL = "https://darwin-arena-zama.vercel.app/play" if SEPOLIA else "http://localhost:3041/play"
 CHAIN_HEX = "0xaa36a7" if SEPOLIA else "0x7a69"
 FAST = "--fast" in sys.argv and not SEPOLIA
@@ -52,7 +52,13 @@ os.makedirs("e2e/screens", exist_ok=True)
 URL = os.environ.get("APP_URL", URL)
 
 with sync_playwright() as p:
-    b = p.chromium.launch(headless=True, executable_path=os.environ.get("CHROMIUM") or None)
+    # A public https app calling the localhost signer proxy is blocked by Chrome's Local Network
+    # Access checks: the test browser disables them (real users have a real wallet extension).
+    b = p.chromium.launch(
+        headless=True,
+        executable_path=os.environ.get("CHROMIUM") or None,
+        args=["--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,BlockInsecurePrivateNetworkRequests"],
+    )
     page = b.new_page(viewport={"width": 1400, "height": 1800})
     page.add_init_script(INJECT)
     errors = []
@@ -61,20 +67,20 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Connect wallet").click()
     page.get_by_role("button", name="+100 cUSDC").wait_for(timeout=20000)
     page.get_by_role("button", name="+100 cUSDC").click()
-    time.sleep(4)
+    time.sleep(25 if SEPOLIA else 4)
     page.get_by_role("button", name="•••• cUSDC", exact=False).click()
     time.sleep(4)
     page.screenshot(path="e2e/screens/01-lobby.png")
     log("topbar:", page.locator("header").first.inner_text().replace("\n", " | "))
     fm = page.get_by_role("button", name="Find a match for 5 cUSDC")
     if fm.count(): fm.click()
-    page.get_by_text("Build your basket").wait_for(timeout=90000)
+    page.get_by_text("Build your basket").wait_for(timeout=180000)
     log("draft reached")
     for sym in ["cWETH", "cZAMA", "cXAUt"]:
         page.locator("button", has_text=sym).filter(has_text="Volatility").first.click()
     page.screenshot(path="e2e/screens/02-draft.png")
     page.get_by_role("button", name="Encrypt & lock basket").click()
-    page.get_by_text("Live score").wait_for(timeout=120000)
+    page.get_by_text("Live score").wait_for(timeout=240000)
     log("duel reached")
     time.sleep(6)
     page.screenshot(path="e2e/screens/03-duel.png")
