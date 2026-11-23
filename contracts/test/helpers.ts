@@ -2,7 +2,7 @@ import { FhevmType } from "@fhevm/hardhat-plugin";
 import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { ethers, fhevm } from "hardhat";
-import type { ArenaFaucet, ArenaPriceOracle, ConfidentialTokenWrapper, DarwinArenaHarness, MintableERC20Mock } from "../types";
+import type { ArenaFaucet, ArenaPriceOracle, ConfidentialTokenWrapper, DarwinArenaHarness, MintableERC20Mock, MockPyth } from "../types";
 
 /** Asset order used everywhere on chain. */
 export const ASSETS = ["cWETH", "cWBTC", "cZAMA", "cXAUt", "cPENDLE", "ctGBP"] as const;
@@ -23,6 +23,15 @@ export const TIMING = {
   mutationOffsets: [60, 150, 240] as [number, number, number],
 };
 export const SCORE_OFFSET = 2n ** 31n;
+/** Pyth feed ids of the six assets (ETH, WBTC, ZAMA, XAUT, PENDLE, GBP vs USD). */
+export const PYTH_FEEDS = [
+  "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+  "0xc9d8b075a5c69303365ae23633d4e085199bf5c520a3b90fed1322a0342ffc33",
+  "0xe0d1c08b433ac422d7c09c2027e1aebcc3fcfbfcc64ef7fa33e50319e63e5597",
+  "0x44465e17d2e9d390e70c999d5a11fda4f092847fcd2e3e5aa089d96c98a30e67",
+  "0x9a4df90b25497f66b1afb012467e316e801ca3d839456db028892fe8c70c8016",
+  "0x84c2dde9633d93d1bcad84e7dc41c9d56578b7ec52fabedc1f335d673df0a7c1",
+];
 
 /** Prices with 10 decimals (ETH 1722, BTC 61400, ZAMA 0.0597, XAUt 3612, PENDLE 1.31, GBP 1.18). */
 export const BASE_PRICES: bigint[] = [17_220_000_000_000n, 614_000_000_000_000n, 597_000_000n, 36_120_000_000_000n, 13_100_000_000n, 11_800_000_000n];
@@ -37,6 +46,7 @@ export interface Fixture {
   token: ConfidentialTokenWrapper;
   usdc: MintableERC20Mock;
   faucet: ArenaFaucet;
+  pyth: MockPyth;
   oracle: ArenaPriceOracle;
   arena: DarwinArenaHarness;
   arenaAddress: string;
@@ -50,7 +60,12 @@ export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixt
     await ethers.getContractFactory("ConfidentialTokenWrapper")
   ).deploy(await usdc.getAddress(), "Confidential USDC (Mock)", "cUSDCMock")) as ConfidentialTokenWrapper;
   const faucet = (await (await ethers.getContractFactory("ArenaFaucet")).deploy(await token.getAddress(), 100n * USDC, 3600)) as ArenaFaucet;
-  const oracle = (await (await ethers.getContractFactory("ArenaPriceOracle")).deploy(deployer.address)) as ArenaPriceOracle;
+  const pyth = await (await ethers.getContractFactory("MockPyth")).deploy(120, 1);
+  const oracle = (await (await ethers.getContractFactory("ArenaPriceOracle")).deploy(
+    deployer.address,
+    await pyth.getAddress(),
+    PYTH_FEEDS as unknown as [string, string, string, string, string, string],
+  )) as ArenaPriceOracle;
   const arena = (await (
     await ethers.getContractFactory("DarwinArenaHarness")
   ).deploy(deployer.address, await token.getAddress(), await oracle.getAddress(), treasury.address, STAKES, TIMING)) as DarwinArenaHarness;
@@ -66,7 +81,7 @@ export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixt
       await token.connect(p).setOperator(arenaAddress, until);
     }
   }
-  return { deployer, alice, bob, carol, treasury, token, usdc, faucet, oracle, arena, arenaAddress, tokenAddress };
+  return { deployer, alice, bob, carol, treasury, token, usdc, faucet, oracle, arena, arenaAddress, tokenAddress, pyth };
 }
 
 /** Basket helper: { cWETH: 10, cZAMA: 10 } in units of 5 % -> [w0..w5]. */
