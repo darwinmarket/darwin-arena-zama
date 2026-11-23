@@ -10,6 +10,7 @@
 import { HDNodeWallet, Wallet } from "ethers";
 import { ADDRESSES, NETWORK, contracts, log, provider, send } from "./env";
 import { encryptWeights, fhe } from "./fhe";
+import { gamerHandle } from "./handles";
 import { Status } from "./keeper";
 
 const FAST = process.env.FAST === "1" && NETWORK === "localhost";
@@ -70,7 +71,7 @@ try {
   log("e2e", "faucet on cooldown");
 }
 await send(token, "setOperator", ADDRESSES.DarwinArena, Math.floor(Date.now() / 1000) + 86_400 * 30);
-await send(arena, "setName", "e2e.player");
+await send(arena, "setName", gamerHandle(Number(BigInt(me) % 100_000n)));
 log("e2e", `balance before: ${await balance()} cUSDC`);
 
 // Reuse my waiting match if a previous run left one open, otherwise sit down.
