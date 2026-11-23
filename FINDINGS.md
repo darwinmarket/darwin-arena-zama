@@ -77,6 +77,15 @@ outcomes once it resumed (#53 draw, #54 B wins, #55 A wins, #59 draw, #60 void);
 read of an A win; the wave-3 "payout mismatch" draws were measured while the delayed wave-2
 refunds landed on the same wallets (no price rounds while the keeper was frozen, hence draws).
 Afterwards every match of that arena is finalized (73) or cancelled (3): no stake left in escrow.
-Fixes: F18 and F19 above; a third run on the current deployment follows.
+Fixes: F18 and F19 above.
+
+**Third full run, current deployment** (arena `0xfa19…0F07`, Pyth oracle, fixed keeper, gamer
+handles): **34 / 34 PASS**, including the new **join race** (two players join the same waiting
+match at the same instant: exactly one fills it, the other transparently opens a new match and
+withdraws it, the original match draws by timeout, every stake refunded) and the cancelled open
+match. Outcomes: 12 A wins, 16 B wins, 4 draws, 1 void; 87 mutations (35 DOUBLE, 33 FREEZE,
+19 SWAP) with KMS proofs; price rounds posted as Pyth updates (ETH, WBTC verified, others bounded);
+26 baskets minted. No rebalance found a window under 8 concurrent duels (F14; covered by the
+dedicated rebalance wave above). Deployer balance after all runs: 4.66 SepETH.
 
 Raw results: `ops/battery-results/`.
