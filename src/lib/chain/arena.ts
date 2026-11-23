@@ -1,0 +1,120 @@
+// Thin typed client of the arena contracts (reads + writes), on top of wagmi core actions.
+import { getAccount, getPublicClient, readContract, signTypedData, waitForTransactionReceipt, writeContract } from "@wagmi/core";
+import { estimateContractGas } from "viem/actions";
+import { parseEventLogs, type Abi, type Hex } from "viem";
+import { ArenaPriceOracleAbi, ConfidentialUSDCAbi, DarwinArenaAbi } from "./abis";
+import { ADDRESSES } from "./config";
+import { encryptBasket, publicDecrypt, type Eip712 } from "./fhe";
+import { wagmiConfig } from "./wagmi";
+
+const arena = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi } as const;
+const token = { address: ADDRESSES.ConfidentialUSDC, abi: ConfidentialUSDCAbi } as const;
+const oracle = { address: ADDRESSES.ArenaPriceOracle, abi: ArenaPriceOracleAbi } as const;
+
+export type OnChainMatch = Awaited<ReturnType<typeof getMatch>>;
+export type OnChainProfile = Awaited<ReturnType<typeof getProfile>>;
+
+// ---------------------------------------------------------------- reads
+
+export const getMatch = (id: bigint) => readContract(wagmiConfig, { ...arena, functionName: "getMatch", args: [id] });
+export const getProfile = (player: Hex) =>
+  readContract(wagmiConfig, { ...arena, functionName: "getProfile", args: [player] });
+export const historyOf = (player: Hex) =>
+  readContract(wagmiConfig, { ...arena, functionName: "historyOf", args: [player] });
+export const openMatchOfTable = (table: number) =>
+  readContract(wagmiConfig, { ...arena, functionName: "openMatchOfTable", args: [table] });
+export const weightHandles = (id: bigint, player: Hex) =>
+  readContract(wagmiConfig, { ...arena, functionName: "weightHandles", args: [id, player] });
+export const scoreHandles = (id: bigint, player: Hex) =>
+  readContract(wagmiConfig, { ...arena, functionName: "scoreHandles", args: [id, player] });
+export const leadHandle = (id: bigint) => readContract(wagmiConfig, { ...arena, functionName: "leadHandle", args: [id] });
+export const mutationHandles = (id: bigint, k: number) =>
+  readContract(wagmiConfig, { ...arena, functionName: "mutationHandles", args: [id, k] });
+export const outcomeHandles = (id: bigint) =>
+  readContract(wagmiConfig, { ...arena, functionName: "outcomeHandles", args: [id] });
+export const mutationOffsets = () => readContract(wagmiConfig, { ...arena, functionName: "mutationOffsets" });
+export const freezeSeconds = () => readContract(wagmiConfig, { ...arena, functionName: "freezeSeconds" });
+export const settleGrace = () => readContract(wagmiConfig, { ...arena, functionName: "settleGrace" });
+export const balanceHandle = (holder: Hex) =>
+  readContract(wagmiConfig, { ...token, functionName: "confidentialBalanceOf", args: [holder] });
+export const isOperator = (holder: Hex) =>
+  readContract(wagmiConfig, { ...token, functionName: "isOperator", args: [holder, ADDRESSES.DarwinArena] });
+export const lastFaucetClaim = (holder: Hex) =>
+  readContract(wagmiConfig, { ...token, functionName: "lastClaim", args: [holder] });
+export const getRound = (roundId: bigint) =>
+  readContract(wagmiConfig, { ...oracle, functionName: "getRound", args: [roundId] });
+export const latestRound = () => readContract(wagmiConfig, { ...oracle, functionName: "latest" });
+
+// ---------------------------------------------------------------- writes
+
+/** Per-transaction gas cap on Sepolia (EIP-7825). */
+const TX_GAS_CAP = 16_000_000n;
+
+type WriteRequest = { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[] };
+
+/**
+ * Simulates, adds a 30 % gas margin (FHE transactions can run out of gas with the bare
+ * estimate on Sepolia), sends and waits for the receipt.
+ */
+async function send(request: WriteRequest) {
+  const account = getAccount(wagmiConfig).address;
+  const client = getPublicClient(wagmiConfig) as unknown as Parameters<typeof estimateContractGas>[0];
+  const estimate = await estimateContractGas(client, { ...request, account } as never);
+  const gas = (estimate * 13n) / 10n > TX_GAS_CAP ? TX_GAS_CAP : (estimate * 13n) / 10n;
+  const hash = await writeContract(wagmiConfig, { ...request, gas } as never);
+  const receipt = await waitForTransactionReceipt(wagmiConfig, { hash });
+  if (receipt.status !== "success") throw new Error(`transaction reverted: ${hash}`);
+  return receipt;
+}
+
+export const faucet = () => send({ ...token, functionName: "faucet" });
+
+/** Lets the arena pull stakes (ERC-7984 operator), for 30 days. */
+export const approveArena = () =>
+  send({ ...token, functionName: "setOperator", args: [ADDRESSES.DarwinArena, Math.floor(Date.now() / 1000) + 30 * 86_400] });
+
+export const setName = (name: string) => send({ ...arena, functionName: "setName", args: [name] });
+
+/** Joins (or opens) a match on a table; returns the match id. */
+export async function joinTable(table: number): Promise<bigint> {
+  const receipt = await send({ ...arena, functionName: "joinTable", args: [table] });
+  const [ev] = parseEventLogs({ abi: DarwinArenaAbi, logs: receipt.logs, eventName: ["MatchCreated", "MatchJoined"] });
+  if (!ev) throw new Error("no match event in receipt");
+  return ev.args.id;
+}
+
+export const cancelMatch = (id: bigint) => send({ ...arena, functionName: "cancel", args: [id] });
+
+export async function submitBasket(id: bigint, user: Hex, weights: number[]) {
+  const { handles, proof } = await encryptBasket(user, weights);
+  return send({ ...arena, functionName: "submitBasket", args: [id, handles, proof] });
+}
+
+export async function rebalance(id: bigint, user: Hex, weights: number[]) {
+  const { handles, proof } = await encryptBasket(user, weights);
+  return send({ ...arena, functionName: "rebalance", args: [id, handles, proof] });
+}
+
+// Permissionless lifecycle steps: the keeper normally runs them, the front can too.
+export const claimDraftTimeout = (id: bigint) => send({ ...arena, functionName: "claimDraftTimeout", args: [id] });
+export const revealMutation = (id: bigint) => send({ ...arena, functionName: "revealMutation", args: [id] });
+export async function applyMutation(id: bigint, k: number) {
+  const [kind, asset] = await mutationHandles(id, k);
+  const { values, proof } = await publicDecrypt([kind, asset]);
+  return send({ ...arena, functionName: "applyMutation", args: [id, Number(values[0]), Number(values[1]), proof] });
+}
+export const settle = (id: bigint) => send({ ...arena, functionName: "settle", args: [id] });
+export async function finalize(id: bigint) {
+  const [o, a, b] = await outcomeHandles(id);
+  const { values, proof } = await publicDecrypt([o, a, b]);
+  return send({ ...arena, functionName: "finalize", args: [id, Number(values[0]), Number(values[1]), Number(values[2]), proof] });
+}
+
+/** EIP-712 signer for the decryption session. */
+export const signDecryptSession = (typed: Eip712) =>
+  signTypedData(wagmiConfig, {
+    domain: typed.domain,
+    types: { UserDecryptRequestVerification: [...typed.types.UserDecryptRequestVerification] },
+    primaryType: "UserDecryptRequestVerification",
+    message: typed.message,
+  } as Parameters<typeof signTypedData>[1]);
