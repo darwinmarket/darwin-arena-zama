@@ -12,6 +12,7 @@ import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch, fr
 import { MatchStatus } from "@/lib/chain/config";
 import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { STAKES } from "@/lib/mock";
+import { practiceBot } from "@/lib/chain/practiceBot";
 import { useProfile } from "@/lib/store";
 
 const TABLES: Record<number, { name: string; tag: string; icon: IconType; color: string }> = {
@@ -79,9 +80,27 @@ export function Lobby({
         setPending("Allow the arena to escrow your cUSDC…");
         await approveArena();
       }
+      // this browser's session key runs overdue keeper duties and the practice bot: gas once
+      await practiceBot().fundGas((step) => setPending(step));
       setPending("Taking a seat (encrypted stake transfer)…");
       const id = await joinTable(STAKES.indexOf(stake));
       onJoined(id);
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setPending(null);
+    }
+  };
+
+  /** Summon the in-browser practice bot to take the other seat. */
+  const summonBot = async () => {
+    if (!match) return;
+    setError(null);
+    try {
+      const bot = practiceBot();
+      await bot.prepare((step) => setPending(step));
+      setPending("Practice bot takes the seat…");
+      await bot.join(match.table);
     } catch (e) {
       setError(friendlyError(e));
     } finally {
@@ -168,6 +187,17 @@ export function Lobby({
         </div>
 
         {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
+        {status === MatchStatus.Open && elapsed >= 10 && !pending && (
+          <div className="mt-4 flex flex-col items-center gap-2">
+            <button
+              onClick={summonBot}
+              className="rounded-2xl border border-[#2de2ff]/60 bg-[#2de2ff]/10 px-6 py-3 font-display font-bold uppercase tracking-wider text-[#2de2ff] transition hover:bg-[#2de2ff]/20"
+            >
+              Play the practice bot
+            </button>
+            <span className="text-xs text-white/50">A real second player that runs in your browser: its own key, its own encrypted basket.</span>
+          </div>
+        )}
         {found ? (
           <div className="mt-6 text-center font-display text-2xl font-bold uppercase tracking-widest">
             Draft starts in <span className="text-[#ffc861]">{countdown}</span>

@@ -8,7 +8,8 @@ import { Duel, type DuelOutcome } from "@/components/play/Duel";
 import { Lobby } from "@/components/play/Lobby";
 import { Result } from "@/components/play/Result";
 import { MatchStatus } from "@/lib/chain/config";
-import { useActiveMatchId, useMatch } from "@/lib/chain/hooks";
+import { useActiveMatchId, useArenaTiming, useMatch } from "@/lib/chain/hooks";
+import { useAutopilot } from "@/lib/chain/autopilot";
 import { STAKES } from "@/lib/mock";
 import type { BasketLeg } from "@/lib/types";
 import { TradingFloorBackground } from "@/components/brand/TradingFloorBackground";
@@ -23,6 +24,9 @@ export default function PlayPage() {
   const [outcome, setOutcome] = useState<DuelOutcome | null>(null);
   const active = useActiveMatchId();
   const { data: match } = useMatch(matchId);
+  const { data: timing } = useArenaTiming();
+  // keeper duties nobody did in time + the practice bot's seat, from this browser
+  const autopilot = useAutopilot(matchId, match, timing);
 
   // Resume a match in progress after a reload
   useEffect(() => {
@@ -67,7 +71,8 @@ export default function PlayPage() {
             {s}
           </li>
         ))}
-        {matchId && <li className="ml-auto rounded-lg bg-neutral-800 px-3 py-1 text-neutral-400">Match #{matchId.toString()}</li>}
+        {autopilot && <li className="ml-auto truncate rounded-lg bg-[#2de2ff]/10 px-3 py-1 normal-case text-[#2de2ff]">{autopilot}</li>}
+        {matchId && <li className={`${autopilot ? "" : "ml-auto "}rounded-lg bg-neutral-800 px-3 py-1 text-neutral-400`}>Match #{matchId.toString()}</li>}
       </ol>
 
       {step === "lobby" && (
