@@ -5,8 +5,8 @@ import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step
 
 /// @title ArenaPriceOracle
 /// @notice Round-based USD price feed for the six Darwin Arena assets
-///         (index 0..5 = SOL, JUP, BONK, WIF, JTO, PYTH), pushed by authorised keepers.
-/// @dev Prices use 1e10 fixed point so that sub-cent memecoins (BONK ~ 2e-6 USD) keep precision.
+///         (index 0..5 = cWETH, cWBTC, cZAMA, cXAUt, cPENDLE, ctGBP underlyings), pushed by keepers.
+/// @dev Prices use 1e10 fixed point: sub-cent assets keep precision and BTC still fits a uint64.
 ///      Rounds are append-only with non-decreasing timestamps, which lets the arena look up
 ///      "the last price at or before time t" deterministically, whenever settlement is called.
 contract ArenaPriceOracle is Ownable2Step {
