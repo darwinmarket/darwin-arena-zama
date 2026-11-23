@@ -52,20 +52,44 @@ export const roundSource = (roundId: bigint) => readContract(wagmiConfig, { ...o
 const FRIENDLY: Record<string, string> = {
   FaucetCooldown: "Faucet: one claim per hour per wallet",
   AlreadyWaiting: "You are already waiting at this table",
+  WrongStatus: "This match has already moved on (someone was faster): refreshing",
+  NotPlayer: "You are not a player of this match",
+  InvalidTable: "Unknown table",
+  AlreadySubmitted: "Your basket is already locked",
   DraftClosed: "The draft is over",
+  DraftStillOpen: "The draft is still open",
   MutationPending: "A mutation is resolving on chain, try again in a few seconds",
+  MutationNotDue: "The next mutation is not due yet",
+  NothingToApply: "No mutation to apply",
   NoRebalanceLeft: "No rebalance left",
   DuelOver: "The duel is over",
+  DuelNotOver: "The duel is not over yet",
+  MutationsPending: "Mutations are still resolving",
+  NotWinner: "Only the winner of a played duel can mint its basket",
+  AlreadyMinted: "This basket was already minted",
+  TooSoon: "Prices were just updated",
+  PriceJump: "Price update out of bounds",
   "User rejected": "Transaction rejected in the wallet",
+  "User denied": "Transaction rejected in the wallet",
   "insufficient funds": "Not enough Sepolia ETH for gas",
+  "nonce too low": "Network busy, please retry",
+  "Failed to fetch": "Network error, please retry",
 };
 
-/** Short, human error message from a viem / wallet error. */
+/**
+ * Short, human error message from a viem / wallet error: known contract errors by name, wallet
+ * and network failures in plain words, never raw JSON or revert data.
+ */
 export function friendlyError(e: unknown): string {
-  const err = e as { shortMessage?: string; message?: string };
+  const err = e as { shortMessage?: string; message?: string; walk?: (fn: (x: unknown) => boolean) => unknown };
+  const named = err.walk?.((x) => !!(x as { data?: { errorName?: string } })?.data?.errorName) as { data?: { errorName?: string } } | undefined;
+  const errorName = named?.data?.errorName;
+  if (errorName && FRIENDLY[errorName]) return FRIENDLY[errorName];
   const text = `${err.message ?? ""} ${err.shortMessage ?? ""}`;
   for (const [needle, msg] of Object.entries(FRIENDLY)) if (text.includes(needle)) return msg;
-  return err.shortMessage ?? err.message ?? String(e);
+  if (errorName) return `The transaction was refused (${errorName}). Please retry.`;
+  const short = (err.shortMessage ?? err.message ?? "").split("\n")[0];
+  return short && short.length < 120 && !short.includes("{") ? short : "Something went wrong on the network. Please retry.";
 }
 
 // ---------------------------------------------------------------- writes

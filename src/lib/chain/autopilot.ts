@@ -5,41 +5,23 @@
 // KMS-proven finalize). Calls are signed by the browser's session key (the practice bot's key,
 // funded once), so no wallet pop-up interrupts the duel. It also drives the practice bot's seat.
 import { useEffect, useRef, useState } from "react";
-import { createPublicClient, createWalletClient, http, type Hex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
 import { ArenaPriceOracleAbi, DarwinArenaAbi } from "./abis";
 import { asset } from "../asset";
 import { ARENA_ASSETS } from "../assets";
 import type { OnChainMatch } from "./arena";
-import { mutationHandles, outcomeHandles } from "./arena";
-import { ADDRESSES, ASSET_ORDER, CHAIN, MatchStatus, PRICE_DECIMALS, RPC_URL } from "./config";
+import { friendlyError, mutationHandles, outcomeHandles } from "./arena";
+import { ADDRESSES, ASSET_ORDER, MatchStatus, PRICE_DECIMALS } from "./config";
 import { publicDecrypt } from "./fhe";
 import { practiceBot } from "./practiceBot";
+import { sessionClients, sessionWrite } from "./sessionKey";
 
 /** Seconds a duty may be overdue before the browser does it itself (the keeper goes first). */
 export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ?? 20);
-const TX_GAS_CAP = 16_000_000n;
-
-function sessionClients() {
-  const k = localStorage.getItem(`darwin-arena:practice-bot:${CHAIN.id}`) as Hex | null;
-  if (!k) return null;
-  const account = privateKeyToAccount(k);
-  const transport = http(RPC_URL);
-  return {
-    account,
-    pub: createPublicClient({ chain: CHAIN, transport }),
-    wallet: createWalletClient({ chain: CHAIN, transport, account }),
-  };
-}
 
 async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n) {
-  const c = sessionClients();
-  if (!c) throw new Error("no session key");
-  const req = { address: target.address, abi: target.abi, functionName, args, account: c.account, value } as never;
-  const estimate = await c.pub.estimateContractGas(req);
-  const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
-  const hash = await c.wallet.writeContract({ ...(req as object), gas } as never);
-  await c.pub.waitForTransactionReceipt({ hash });
+  if (!sessionClients()) throw new Error("no session key");
+  return sessionWrite(target, functionName, args, value);
 }
 
 // ---------------------------------------------------------------- prices
@@ -176,7 +158,7 @@ export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined,
         const msg = (e as Error).message ?? "";
         // another browser or the keeper did it first: nothing to report
         if (/WrongStatus|NothingTo|MutationNotDue|TooSoon|AlreadySubmitted|DraftStillOpen/.test(msg)) setStatus(null);
-        else setStatus(`Autopilot retrying: ${msg.slice(0, 80)}`);
+        else setStatus(`Autopilot retrying: ${friendlyError(e)}`);
       } finally {
         busy.current = false;
       }
