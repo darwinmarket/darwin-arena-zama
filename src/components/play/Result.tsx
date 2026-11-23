@@ -163,7 +163,7 @@ export function Result({
               <div>
                 <div className="text-3xl font-black">{pctFine(outcome.myScore)}</div>
                 <div className="text-xs text-neutral-400">
-                  {won ? "Survived" : "Extinct"} vs {rival.name}
+                  {!finalized ? "Verdict pending" : void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"} vs {rival.name}
                 </div>
               </div>
               <div className="text-right text-xs text-neutral-400">

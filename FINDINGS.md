@@ -24,6 +24,7 @@ on-chain test battery report is at the end.
 | F14 | With 8 concurrent duels on one keeper, mutations land 30 to 60 s after their schedule (reveal, relayer public decryption, apply), which shortens the rebalance windows: in the rebalance wave only 6 of 16 requested rebalances found a window. | Sepolia battery | Documented; the front shows when rebalances unlock. Next step: shard matches across several keepers or let players apply due mutations themselves (the call is permissionless). |
 | F15 | The battery read a balance "before" a duel while the RPC still showed the pre-bankroll state, reporting a +1000 cUSDC delta on a cancelled match (a measurement artefact; the refund itself was correct). | Sepolia battery | "Before" balances are also read once the RPC view has settled. |
 | F16 | The headless browser round against the hosted app hung at the first signature: Chrome's Local Network Access checks block a public https page from calling the localhost signer proxy used as test wallet (a real wallet extension is not affected). Port 8546 was also taken by another local node. | e2e harness | The test browser disables those checks; the proxy listens on 127.0.0.1:8547 and answers private-network preflights. |
+| F17 | While a match was settled but not yet finalized, the result's share card already said "Extinct" (it read the not-yet-known outcome as a loss), and the e2e script took that line for the verdict. | Hosted app, Sepolia | The card says "Verdict pending" until finalization; the e2e waits for the exact verdict headline. |
 
 ## On-chain test battery (Sepolia)
 
@@ -50,5 +51,9 @@ Each duel is checked end to end: outcome vs scenario, and both players' cUSDC ba
 **Rebalance wave (8 concurrent duels, both players asked to rebalance): 8 / 8 duels PASS** with
 exact decrypted payouts, 6 encrypted rebalances landed, 24 mutations, 8 baskets minted. The
 cancelled-match check in that run failed on a stale "before" read (F15), not on the refund.
+
+**Browser round on the hosted app** (https://darwin.market/arena-zama, Sepolia, test wallet via
+`e2e/signer-proxy.mjs`): connect, faucet, balance decrypted, join, bot matched, encrypted draft,
+live duel with 3 SWAP mutations and a bot rebalance, settle; 0 console errors (match #43).
 
 Raw results: `ops/battery-results/`.
