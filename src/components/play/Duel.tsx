@@ -90,9 +90,12 @@ export function Duel({
   // market prices at the checkpoint and at the start: the live part of the score and the per-asset
   // moves are measured market-to-market (no jump when oracle and market prices differ slightly)
   const { data: checkpointMarket } = useMarketAt(checkpoint?.timestamp);
-  const { data: startMarket } = useMarketAt(start?.timestamp);
-  const base = (at: Record<string, number> | undefined, oracle: Record<string, number>, s: string) =>
-    at && Number.isFinite(at[s]) && at[s] > 0 ? at[s] : oracle[s];
+  // Market return of an asset since a past second; 1 (no move) when the market has no data there
+  // (an illiquid pair such as Binance GBPUSDT has no candles): the oracle price then stands still.
+  const marketRatio = (at: Record<string, number> | undefined, s: string) => {
+    const r = live && at ? live[s] / at[s] : NaN;
+    return Number.isFinite(r) && r > 0 ? r : 1;
+  };
 
   const side = match.players[0] === address ? 0 : 1;
   const rivalAddress = match.players[1 - side];
@@ -190,11 +193,10 @@ export function Duel({
     if (!live || !checkpoint) return 0;
     return ASSET_ORDER.reduce((acc, s, i) => {
       if (s === frozen) return acc;
-      const r = live[s] / base(checkpointMarket, checkpoint.prices, s) - 1;
-      if (!Number.isFinite(r)) return acc;
+      const r = marketRatio(checkpointMarket, s) - 1;
       return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
     }, 0);
-  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen]);
+  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen]); // eslint-disable-line react-hooks/exhaustive-deps
   const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
 
   // % move of every asset since the duel started (public market data)
@@ -202,11 +204,13 @@ export function Duel({
     if (!live || !start) return {};
     return Object.fromEntries(
       ASSET_ORDER.map((s) => {
-        const price = s === frozen && checkpoint ? base(checkpointMarket, checkpoint.prices, s) : live[s];
-        return [s, (price / base(startMarket, start.prices, s) - 1) * 100];
+        // oracle move up to the checkpoint, then the market's move since (not while frozen)
+        const sinceCheckpoint = s === frozen ? 1 : marketRatio(checkpointMarket, s);
+        const oracleMove = checkpoint ? checkpoint.prices[s] / start.prices[s] : 1;
+        return [s, (oracleMove * sinceCheckpoint - 1) * 100];
       }),
     );
-  }, [live, start, checkpoint, frozen, startMarket, checkpointMarket]);
+  }, [live, start, checkpoint, frozen, checkpointMarket]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- leader beacon (public)
   const [lead, setLead] = useState<Lead>(null);
