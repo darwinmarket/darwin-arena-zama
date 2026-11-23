@@ -1,6 +1,6 @@
 // wagmi configuration: a single chain (Sepolia, or the local hardhat node) and injected wallets.
 import { createConfig, http } from "wagmi";
-import { injected } from "wagmi/connectors";
+import { injected } from "@wagmi/core";
 import { CHAIN, RPC_URL } from "./config";
 
 export const wagmiConfig = createConfig({
