@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { GiPadlock, GiPadlockOpen } from "react-icons/gi";
-import { faucet } from "@/lib/chain/arena";
+import { faucet, friendlyError } from "@/lib/chain/arena";
 import { CHAIN, IS_LOCAL } from "@/lib/chain/config";
 import { useCusdcBalance, useInvalidate, useWallet } from "@/lib/chain/hooks";
 import { useProfile } from "@/lib/store";
@@ -25,7 +25,7 @@ export function TopBar() {
       await fn();
       await invalidate();
     } catch (e) {
-      setError((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -65,9 +65,11 @@ export function TopBar() {
               <span className="flex items-center gap-1 text-white/60">
                 {balance.revealed ? <GiPadlockOpen className="h-3.5 w-3.5" /> : <GiPadlock className="h-3.5 w-3.5" />}
                 {balance.revealed
-                  ? balance.value === undefined
-                    ? "decrypting…"
-                    : `${balance.value.toFixed(2)} cUSDC`
+                  ? balance.error
+                    ? "decrypt failed"
+                    : balance.value === undefined
+                      ? "decrypting…"
+                      : `${balance.value.toFixed(2)} cUSDC`
                   : "•••• cUSDC"}
               </span>
             </button>

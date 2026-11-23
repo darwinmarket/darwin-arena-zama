@@ -9,7 +9,7 @@ import { GiPadlock, GiScales } from "react-icons/gi";
 import { GameTimer, TimeDrain } from "@/components/game/GameTimer";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { Panel } from "@/components/ui";
-import { submitBasket, type OnChainMatch } from "@/lib/chain/arena";
+import { submitBasket, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { ASSET_ORDER } from "@/lib/chain/config";
 import { toPlayer, useLivePrices, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { ASSETS, DRAFT_SECONDS } from "@/lib/mock";
@@ -85,7 +85,7 @@ export function Draft({
       sessionStorage.setItem(`darwin-arena:basket:${matchId}`, JSON.stringify(legs));
       onLocked(legs);
     } catch (e) {
-      setError((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setStage(null);
     }
