@@ -64,9 +64,10 @@
     "build:ts": "tsc --project tsconfig.json",
     "typechain": "cross-env TS_NODE_TRANSPILE_ONLY=true hardhat typechain",
     "chain": "hardhat node --network hardhat --no-deploy",
-    "deploy:localhost": "hardhat deploy --network localhost",
-    "deploy:sepolia": "hardhat deploy --network sepolia",
-    "verify:sepolia": "hardhat verify --network sepolia"
+    "deploy:localhost": "hardhat deploy --network localhost && npm run export",
+    "deploy:sepolia": "hardhat deploy --network sepolia && npm run export",
+    "verify:sepolia": "hardhat etherscan-verify --network sepolia",
+    "export": "ts-node scripts/export.ts"
   },
   "overrides": {
     "ws@>=7.0.0 <7.5.10": ">=7.5.10",
