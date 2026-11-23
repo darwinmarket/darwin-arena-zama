@@ -1,0 +1,132 @@
+"use client";
+
+// Autopilot: every keeper duty is a permissionless call, so the player's own browser performs it
+// when no keeper has acted in time (draft timeout, mutation reveal, KMS-proven mutation, settle,
+// KMS-proven finalize). Calls are signed by the browser's session key (the practice bot's key,
+// funded once), so no wallet pop-up interrupts the duel. It also drives the practice bot's seat.
+import { useEffect, useRef, useState } from "react";
+import { createPublicClient, createWalletClient, http, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { DarwinArenaAbi } from "./abis";
+import type { OnChainMatch } from "./arena";
+import { mutationHandles, outcomeHandles } from "./arena";
+import { ADDRESSES, CHAIN, MatchStatus, RPC_URL } from "./config";
+import { publicDecrypt } from "./fhe";
+import { practiceBot } from "./practiceBot";
+
+/** Seconds a duty may be overdue before the browser does it itself (the keeper goes first). */
+export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ?? 20);
+const TX_GAS_CAP = 16_000_000n;
+
+function sessionClients() {
+  const k = localStorage.getItem(`darwin-arena:practice-bot:${CHAIN.id}`) as Hex | null;
+  if (!k) return null;
+  const account = privateKeyToAccount(k);
+  const transport = http(RPC_URL);
+  return {
+    account,
+    pub: createPublicClient({ chain: CHAIN, transport }),
+    wallet: createWalletClient({ chain: CHAIN, transport, account }),
+  };
+}
+
+async function call(functionName: string, args: readonly unknown[]) {
+  const c = sessionClients();
+  if (!c) throw new Error("no session key");
+  const req = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi, functionName, args, account: c.account } as never;
+  const estimate = await c.pub.estimateContractGas(req);
+  const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
+  const hash = await c.wallet.writeContract({ ...(req as object), gas } as never);
+  await c.pub.waitForTransactionReceipt({ hash });
+}
+
+/** The next overdue duty for this match, if any. */
+export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number): string | null {
+  const s = Number(m.status);
+  const g = AUTOPILOT_GRACE;
+  if (s === MatchStatus.Drafting && now > Number(m.draftDeadline) + g) return "claimDraftTimeout";
+  if (s === MatchStatus.Live) {
+    const start = Number(m.startAt);
+    const revealed = Number(m.mutationsRevealed);
+    const applied = Number(m.mutationsApplied);
+    if (applied < revealed && now > start + offsets[applied] + g) return "applyMutation";
+    if (revealed < 3 && now > start + offsets[revealed] + g) return "revealMutation";
+    const end = Number(m.endAt);
+    if (now > end + g && (applied === 3 || now > end + settleGrace)) return "settle";
+  }
+  if (s === MatchStatus.Settled) return "finalize";
+  return null;
+}
+
+async function perform(id: bigint, duty: string, m: OnChainMatch) {
+  if (duty === "applyMutation") {
+    const k = Number(m.mutationsApplied);
+    const [kind, asset] = await mutationHandles(id, k);
+    const { values, proof } = await publicDecrypt([kind, asset]);
+    return call("applyMutation", [id, Number(values[0]), Number(values[1]), proof]);
+  }
+  if (duty === "finalize") {
+    const [o, a, b] = await outcomeHandles(id);
+    if (/^0x0+$/.test(o)) return;
+    const { values, proof } = await publicDecrypt([o, a, b]);
+    return call("finalize", [id, Number(values[0]), Number(values[1]), Number(values[2]), proof]);
+  }
+  return call(duty, [id]);
+}
+
+/**
+ * Runs the overdue duties of `match` from this browser, and plays the practice bot's seat when
+ * the bot is one of the players. Returns a short status line for the UI.
+ */
+export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined, timing?: { offsets: number[]; grace: number }) {
+  const [status, setStatus] = useState<string | null>(null);
+  const busy = useRef(false);
+  const botRebalanceAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!id || !match || !timing) return;
+    const tick = async () => {
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        // 1. the practice bot plays its own seat
+        const bot = sessionClients() ? practiceBot() : null;
+        const botSide = bot ? match.players.findIndex((p) => p.toLowerCase() === bot.address.toLowerCase()) : -1;
+        if (bot && botSide >= 0) {
+          const s = Number(match.status);
+          if (s === MatchStatus.Drafting && !match.submitted[botSide] && now <= Number(match.draftDeadline)) {
+            setStatus("Practice bot is encrypting its basket…");
+            await bot.submit(id);
+          } else if (s === MatchStatus.Live && Number(match.rebalances[botSide]) === 0) {
+            const start = Number(match.startAt);
+            botRebalanceAt.current ??= Math.random() < 0.6 ? start + timing.offsets[0] + 30 + Math.floor(Math.random() * 30) : 0;
+            const applied = Number(match.mutationsApplied);
+            const quiet = applied >= 1 && applied < 3 && now < start + timing.offsets[applied] - 35;
+            if (botRebalanceAt.current && now >= botRebalanceAt.current && quiet) {
+              setStatus("Practice bot rebalances (encrypted)…");
+              await bot.rebalance(id);
+              botRebalanceAt.current = 0;
+            }
+          }
+        }
+        // 2. keeper duties nobody did in time
+        const duty = overdueDuty(match, now, timing.offsets, timing.grace);
+        if (duty && sessionClients()) {
+          setStatus(`Autopilot: ${duty}…`);
+          await perform(id, duty, match);
+        }
+        setStatus(null);
+      } catch (e) {
+        setStatus(`Autopilot retrying: ${((e as Error).message ?? "").slice(0, 80)}`);
+      } finally {
+        busy.current = false;
+      }
+    };
+    const t = setInterval(tick, 5000);
+    tick();
+    return () => clearInterval(t);
+  }, [id, match, timing]);
+
+  return status;
+}
