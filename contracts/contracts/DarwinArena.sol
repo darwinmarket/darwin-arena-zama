@@ -138,6 +138,8 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     IERC7984 public immutable token;
     ArenaPriceOracle public immutable oracle;
     address public treasury;
+    /// @notice Contract allowed to read the winner's encrypted weights to mint their basket.
+    address public basketMinter;
 
     uint32 public immutable draftSeconds;
     uint32 public immutable duelSeconds;
@@ -190,6 +192,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     event MatchFinalized(uint256 indexed id, uint8 outcome, uint32 scoreA, uint32 scoreB);
     event NameSet(address indexed player, string name);
     event TreasurySet(address treasury);
+    event BasketMinterSet(address minter);
 
     // ---------------------------------------------------------------- construction
 
@@ -230,6 +233,11 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     function setTreasury(address treasury_) external onlyOwner {
         treasury = treasury_;
         emit TreasurySet(treasury_);
+    }
+
+    function setBasketMinter(address minter) external onlyOwner {
+        basketMinter = minter;
+        emit BasketMinterSet(minter);
     }
 
     // ---------------------------------------------------------------- profile
@@ -465,15 +473,15 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
             _record(m, 0, _resultFor(outcome, OUTCOME_A_WINS, OUTCOME_B_WINS), scoreA);
             _record(m, 1, _resultFor(outcome, OUTCOME_B_WINS, OUTCOME_A_WINS), scoreB);
         }
+        // The winner may mint their (still encrypted) basket: the minter gets ACL on its weights.
+        if (basketMinter != address(0) && (outcome == OUTCOME_A_WINS || outcome == OUTCOME_B_WINS) && !m.forfeit) {
+            euint32[6] storage w = s.weights[outcome == OUTCOME_A_WINS ? 0 : 1];
+            for (uint256 i; i < ASSET_COUNT; ++i) FHE.allow(w[i], basketMinter);
+        }
         emit MatchFinalized(id, outcome, scoreA, scoreB);
     }
 
     // ---------------------------------------------------------------- views
-
-    function tableStake(uint8 table) public view returns (uint64) {
-        if (table >= 3) revert InvalidTable(table);
-        return _tableStakes[table];
-    }
 
     function tableStakes() external view returns (uint64[3] memory) {
         return _tableStakes;
@@ -530,9 +538,6 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         return _history[player];
     }
 
-    function historyLength(address player) external view returns (uint256) {
-        return _history[player].length;
-    }
 
     // ---------------------------------------------------------------- internals: lobby
 
