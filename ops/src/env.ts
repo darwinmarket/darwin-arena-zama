@@ -86,13 +86,15 @@ export const log = (scope: string, ...args: unknown[]) =>
 const TX_GAS_CAP = 16_000_000n;
 
 /**
- * Sends `contract.method(...args)` with a 30 % gas margin over the estimate and waits for the
- * receipt. FHE transactions on Sepolia can run out of gas with the bare estimate.
+ * Sends `contract.method(...args)` with a 2x gas margin over the estimate and waits for the
+ * receipt. FHE transactions are estimated against the state at estimation time: the second
+ * basket of a match (which also starts the duel) or a checkpoint that crosses a FREEZE split
+ * costs more than the estimate taken a block earlier. Unused gas is not charged.
  */
 export async function send(contract: Contract, method: string, ...args: unknown[]) {
   const fn = contract.getFunction(method);
   const estimate: bigint = await fn.estimateGas(...args);
-  let gasLimit = (estimate * 13n) / 10n;
+  let gasLimit = estimate * 2n;
   if (gasLimit > TX_GAS_CAP) gasLimit = TX_GAS_CAP;
   const tx = await fn(...args, { gasLimit });
   const receipt = await tx.wait();
