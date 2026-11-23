@@ -112,7 +112,8 @@ export async function send(contract: Contract, method: string, ...rawArgs: unkno
   let gasLimit = estimate * 2n;
   if (gasLimit > TX_GAS_CAP) gasLimit = TX_GAS_CAP;
   const tx = await fn(...args, { ...overrides, gasLimit });
-  const receipt = await tx.wait();
+  // a transaction dropped by the RPC would otherwise block the caller forever
+  const receipt = await tx.wait(1, 180_000);
   if (!receipt || receipt.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
   return receipt;
 }
