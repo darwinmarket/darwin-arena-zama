@@ -230,7 +230,18 @@ export function Duel({
   }, [applied, matchId, side]);
 
   // ---------------------------------------------------------------- chart history + feed
-  const [history, setHistory] = useState<{ t: number; my: number; opp: number }[]>([{ t: 0, my: 0, opp: NaN }]);
+  // kept per match in sessionStorage, so a reload mid-duel keeps the curve drawn so far
+  const historyKey = `darwin-arena:history:${matchId}`;
+  const [history, setHistory] = useState<{ t: number; my: number; opp: number }[]>(() => {
+    try {
+      const saved = typeof window !== "undefined" ? sessionStorage.getItem(historyKey) : null;
+      if (saved) return (JSON.parse(saved) as { t: number; my: number }[]).map((p) => ({ ...p, opp: NaN }));
+    } catch {}
+    return [{ t: 0, my: 0, opp: NaN }];
+  });
+  useEffect(() => {
+    sessionStorage.setItem(historyKey, JSON.stringify(history.map(({ t, my }) => ({ t, my }))));
+  }, [history, historyKey]);
   useEffect(() => {
     setHistory((h) => (h[h.length - 1].t >= elapsed ? h : [...h, { t: elapsed, my, opp: NaN }]));
   }, [elapsed, my]);
