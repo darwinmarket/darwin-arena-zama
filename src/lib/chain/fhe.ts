@@ -191,9 +191,23 @@ export async function userDecrypt(
 }
 
 /** Public decryption (mutations, leader beacon, outcome) with the KMS proof. */
-export async function publicDecrypt(handles: string[]) {
-  const res = await (await getFhe()).publicDecrypt(handles);
-  return { values: handles.map((h) => toBig(res.clearValues[h])), proof: res.decryptionProof };
+const publicCache = new Map<string, Promise<{ values: bigint[]; proof: `0x${string}` }>>();
+
+/**
+ * Public decryption by the KMS, with its proof. Results are cached per handle set (public values
+ * never change), so the autopilot can start a decryption ahead of time and the UI can reuse it.
+ */
+export function publicDecrypt(handles: string[]) {
+  const key = handles.join(",");
+  let p = publicCache.get(key);
+  if (!p) {
+    p = getFhe()
+      .then((fhe) => fhe.publicDecrypt(handles))
+      .then((res) => ({ values: handles.map((h) => toBig(res.clearValues[h])), proof: res.decryptionProof }));
+    p.catch(() => publicCache.delete(key)); // let a failed attempt be retried
+    publicCache.set(key, p);
+  }
+  return p;
 }
 
 function toBig(v: ClearValue | undefined): bigint {

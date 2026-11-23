@@ -6,6 +6,7 @@
 // The chart is your score; mutations appear on the timeline as "?" until they fire on chain.
 // Your basket is decrypted from the chain (it changes on SWAP or rebalance); the rival's never is.
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { GiChemicalDrop, GiPadlock, GiScales, GiSnowflake1, GiCycle } from "react-icons/gi";
 import type { IconType } from "react-icons";
 import { Avatar } from "@/components/PlayerCard";
@@ -13,7 +14,7 @@ import { GameTimer, TimeDrain, fmtClock } from "@/components/game/GameTimer";
 import { RankEmblem } from "@/components/game/emblems";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { Panel, pct } from "@/components/ui";
-import { leadHandle, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { leadHandle, mutationHandles, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR } from "@/lib/chain/config";
 import { publicDecrypt } from "@/lib/chain/fhe";
 import {
@@ -109,15 +110,34 @@ export function Duel({
   const myRebalances = Number(match.rebalances[side]);
   const rivalRebalances = Number(match.rebalances[1 - side]);
 
-  // ---------------------------------------------------------------- mutations (public once fired)
-  const mutations: (Mutation & { fired: boolean })[] = offsets.map((at, k) => {
+  // ---------------------------------------------------------------- mutations
+  // Each mutation is encrypted until it is announced (revealLead seconds ahead, to both players at
+  // once), then fires at its time.
+  const revealed = Number(match.mutationsRevealed);
+  const { data: announced } = useQuery({
+    queryKey: ["announced", matchId.toString(), applied],
+    queryFn: async () => {
+      const [kind, asset] = await mutationHandles(matchId, applied);
+      const { values } = await publicDecrypt([kind, asset]);
+      return { kind: MUTATION_KINDS[Number(values[0])] as MutationKind, symbol: ASSET_ORDER[Number(values[1])] };
+    },
+    enabled: revealed > applied && applied < 3,
+    staleTime: Infinity,
+    retry: 20,
+    retryDelay: 2000,
+  });
+  const mutations: (Mutation & { fired: boolean; announced?: boolean })[] = offsets.map((at, k) => {
     if (k < applied) {
       const kind = MUTATION_KINDS[Number(match.mutationKinds[k])] as MutationKind;
       const symbol = ASSET_ORDER[Number(match.mutationAssets[k])];
       return { at, kind, symbol, label: MUTATION_LABEL(kind, symbol, freezeSeconds), fired: true };
     }
+    if (k === applied && announced) {
+      return { ...announced, at, label: MUTATION_LABEL(announced.kind, announced.symbol, freezeSeconds), fired: false, announced: true };
+    }
     return { at, kind: "DOUBLE", symbol: "?", label: "Encrypted mutation", fired: false };
   });
+  const next = applied < 3 ? mutations[applied] : null;
   const frozenAsset = Number(match.frozenAsset);
   const frozen = frozenAsset !== NO_ASSET && now < Number(match.frozenUntil) ? ASSET_ORDER[frozenAsset] : undefined;
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
@@ -226,23 +246,36 @@ export function Duel({
       items.push({ t, text: `${rival.name} rebalanced: you cannot see what changed`, tone: "info" }),
     );
     if (lead) items.push({ t: mutations[applied - 1]?.at ?? 0, text: lead === "me" ? "Beacon: you lead" : lead === "rival" ? `Beacon: ${rival.name} leads` : "Beacon: dead even", tone: "info" });
-    if (mutationResolving && left > 0)
+    if (next?.announced && left > 0)
+      items.push({
+        t: Math.max(0, next.at - (timing?.lead ?? 0)),
+        text: mutationResolving ? `${next.label}: firing on chain…` : `Announced for ${fmtClock(next.at)}: ${next.label}`,
+        tone: "mutation",
+      });
+    else if (mutationResolving && left > 0)
       items.push({ t: offsets[applied], text: `Mutation ${applied + 1}/3 is due: decrypting it on chain…`, tone: "mutation" });
     if (left === 0) items.push({ t: duration, text: "Bell! Encrypted comparison and payout on chain…", tone: "info" });
     return items.sort((a, b) => b.t - a.t);
-  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving, announced]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Mutation toast when a new one lands on chain
-  const [toast, setToast] = useState<Mutation | null>(null);
+  // Toasts: when a mutation is announced (with its countdown), then when it fires
+  const [toast, setToast] = useState<{ mutation: Mutation; title: string } | null>(null);
   const seen = useRef(applied);
+  const seenAnnounce = useRef<number>(-1);
   useEffect(() => {
     if (applied > seen.current) {
-      setToast(mutations[applied - 1]);
-      const t = setTimeout(() => setToast(null), 4500);
+      setToast({ mutation: mutations[applied - 1], title: "Mutation fired" });
       seen.current = applied;
+      const t = setTimeout(() => setToast(null), 4500);
       return () => clearTimeout(t);
     }
-  }, [applied]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (announced && seenAnnounce.current < applied) {
+      seenAnnounce.current = applied;
+      setToast({ mutation: mutations[applied], title: `Incoming at ${fmtClock(offsets[applied])}` });
+      const t = setTimeout(() => setToast(null), 6000);
+      return () => clearTimeout(t);
+    }
+  }, [applied, announced]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- end of duel
   const ended = useRef(false);
@@ -302,6 +335,7 @@ export function Duel({
             <span className="rounded-full border border-[#ffc861]/40 bg-[#ffc861]/10 px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-[#ffc861]">
               Pot {(stake * 2 * 0.95).toFixed(2)} cUSDC
             </span>
+            {next && left > 0 && <NextMutation next={next} inSeconds={Math.max(0, startAt + next.at - now)} />}
           </div>
           <Fighter player={rival} total={null} color={OPP_COLOR} leading={lead === "rival"} mirrored />
         </div>
@@ -363,7 +397,9 @@ export function Duel({
               : myRebalances >= MAX_REBALANCES
                 ? "No rebalance left: ride it out."
                 : pendingMutation
-                  ? "A mutation is resolving on chain. Prepare your rebalance now: it is sent as soon as it lands."
+                  ? "A mutation is firing on chain. Prepare your rebalance now: it is sent as soon as it lands."
+                  : next?.announced
+                    ? `Announced: ${next.label} in ${fmtClock(Math.max(0, startAt + next.at - now))}. ${MAX_REBALANCES - myRebalances} left, window open for ${fmtClock(windowLeft)}: move before it fires.`
                   : `${MAX_REBALANCES - myRebalances} left. Window open for ${fmtClock(windowLeft)}. Your rival only sees that you moved, never what.`}
           </p>
           {rebalanceError && <p className="mb-3 text-sm text-[#ff3b5c]">{rebalanceError}</p>}
@@ -392,7 +428,7 @@ export function Duel({
         </Panel>
       </div>
 
-      {toast && <MutationToast mutation={toast} />}
+      {toast && <MutationToast mutation={toast.mutation} title={toast.title} />}
 
       {editing && <RebalanceSheet basket={myBasket} frozen={frozen} onCancel={() => setEditing(false)} onConfirm={confirmRebalance} />}
     </div>
@@ -490,7 +526,7 @@ function ScoreChart({
   history: { t: number; my: number; opp: number }[];
   elapsed: number;
   duration: number;
-  mutations: (Mutation & { fired: boolean })[];
+  mutations: (Mutation & { fired: boolean; announced?: boolean })[];
 }) {
   const DUEL_SECONDS = duration || 300;
   const MUTATIONS = mutations;
@@ -525,7 +561,7 @@ function ScoreChart({
         {/* mutations sur la frise */}
         {MUTATIONS.map((m) => {
           const art = MUTATION_ART[m.kind];
-          const done = m.fired;
+          const done = m.fired || m.announced;
           return (
             <line
               key={m.at}
@@ -566,7 +602,7 @@ function ScoreChart({
       {/* icônes des mutations : masquées tant qu'elles ne sont pas tombées */}
       {MUTATIONS.map((m) => {
         const art = MUTATION_ART[m.kind];
-        const done = m.fired;
+        const done = m.fired || m.announced;
         const Icon = art.icon;
         return (
           <div
@@ -576,9 +612,10 @@ function ScoreChart({
               left: `${(m.at / DUEL_SECONDS) * 100}%`,
               borderColor: done ? art.color : "rgba(255,255,255,0.2)",
               color: done ? art.color : "rgba(255,255,255,0.4)",
-              boxShadow: done ? `0 0 12px ${art.color}88` : undefined,
+              boxShadow: m.fired ? `0 0 12px ${art.color}88` : undefined,
+              opacity: m.announced ? 0.85 : 1,
             }}
-            title={done ? m.label : "Hidden mutation"}
+            title={m.fired ? m.label : m.announced ? `Announced: ${m.label}` : "Hidden mutation"}
           >
             {done ? <Icon className="h-4 w-4" /> : "?"}
           </div>
@@ -711,7 +748,7 @@ function EncryptedBasket({
   );
 }
 
-function MutationToast({ mutation }: { mutation: Mutation }) {
+function MutationToast({ mutation, title }: { mutation: Mutation; title: string }) {
   const art = MUTATION_ART[mutation.kind];
   const Icon = art.icon;
   return (
@@ -726,7 +763,7 @@ function MutationToast({ mutation }: { mutation: Mutation }) {
           </div>
           <div>
             <div className="font-display text-[10px] font-bold uppercase tracking-[0.3em]" style={{ color: art.color }}>
-              Mutation
+              {title}
             </div>
             <div className="font-display text-lg font-bold leading-tight">{mutation.label}</div>
           </div>
@@ -803,5 +840,26 @@ function RebalanceSheet({
         </div>
       </div>
     </div>
+  );
+}
+
+/** Under the clock: the next mutation, encrypted until it is announced, then with its countdown. */
+function NextMutation({ next, inSeconds }: { next: Mutation & { announced?: boolean }; inSeconds: number }) {
+  if (!next.announced) {
+    return (
+      <span className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-widest text-white/50">
+        <GiPadlock className="h-3.5 w-3.5" /> Next mutation {inSeconds > 0 ? `in ${fmtClock(inSeconds)}` : "firing…"}
+      </span>
+    );
+  }
+  const art = MUTATION_ART[next.kind];
+  const Icon = art.icon;
+  return (
+    <span
+      className="arena-pop flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-display text-xs font-bold uppercase tracking-wider"
+      style={{ borderColor: `${art.color}88`, color: art.color, background: `${art.color}14`, boxShadow: `0 0 18px -6px ${art.color}` }}
+    >
+      <Icon className="h-4 w-4" /> {next.label} {inSeconds > 0 ? `in ${fmtClock(inSeconds)}` : "· firing"}
+    </span>
   );
 }
