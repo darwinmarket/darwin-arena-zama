@@ -63,7 +63,9 @@ export function Draft({
   const rivalAddress = match.players[1 - side];
   const { data: rivalProfile } = useOnChainProfile(rivalAddress);
   const rival = toPlayer(rivalAddress, rivalProfile);
-  const locked = match.submitted[side];
+  // set as soon as our transaction is mined, before the next poll of the match catches up
+  const [lockedHere, setLockedHere] = useState(false);
+  const locked = match.submitted[side] || lockedHere;
   const rivalLocked = match.submitted[1 - side];
   const draftTotal = Math.max(DRAFT_SECONDS, Number(match.draftDeadline) - Number(match.createdAt));
   const left = Math.max(0, Number(match.draftDeadline) - now);
@@ -80,9 +82,10 @@ export function Draft({
     try {
       setStage("Encrypting your basket in the browser…");
       await new Promise((r) => setTimeout(r, 0));
-      setStage("Encrypting + submitting (confirm in your wallet)…");
+      setStage("Confirm in your wallet…");
       await submitBasket(matchId, address, toWeights(legs));
       sessionStorage.setItem(`darwin-arena:basket:${matchId}`, JSON.stringify(legs));
+      setLockedHere(true);
       onLocked(legs);
     } catch (e) {
       setError(friendlyError(e));
