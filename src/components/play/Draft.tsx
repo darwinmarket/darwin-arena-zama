@@ -11,7 +11,7 @@ import { TokenCoin } from "@/components/game/TokenCoin";
 import { Panel } from "@/components/ui";
 import { submitBasket, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { ASSET_ORDER } from "@/lib/chain/config";
-import { toPlayer, useLivePrices, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
+import { toPlayer, useNow, useOnChainProfile, useOraclePrices, useWallet } from "@/lib/chain/hooks";
 import { ASSETS, DRAFT_SECONDS } from "@/lib/mock";
 import { formatPrice, sparkline, TOKEN_CLASSES, TOKENS, type TokenClass } from "@/lib/tokens";
 import type { Asset, BasketLeg } from "@/lib/types";
@@ -55,7 +55,8 @@ export function Draft({
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const now = useNow();
-  const { data: live } = useLivePrices(10_000);
+  // the prices the duel is scored with (a market ticker can disagree, e.g. Binance GBPUSDT)
+  const { data: live } = useOraclePrices(10_000);
   const total = legs.reduce((s, l) => s + l.weight, 0);
   const valid = legs.length >= MIN_LEGS && legs.length <= MAX_LEGS && total === 100;
 
