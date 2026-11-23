@@ -3,7 +3,10 @@
  * draft timeouts, mutation reveal + proof-verified application, settlement, finalisation.
  * It holds no special power over matches: anyone could run these calls.
  */
-import type { Contract, NonceManager } from "ethers";
+import { Interface, type Contract, type NonceManager } from "ethers";
+import { DarwinArenaAbi } from "../../src/lib/chain/abis";
+
+const ARENA_INTERFACE = new Interface(DarwinArenaAbi);
 import { NETWORK, contracts, log, managedWallet, provider, send } from "./env";
 import { publicDecrypt } from "./fhe";
 import { fetchPrices } from "./prices";
@@ -141,7 +144,14 @@ export class Keeper {
   }
 }
 
+/** Short error text; custom errors of the arena are decoded by name (e.g. MutationNotDue). */
 export function short(e: unknown): string {
-  const err = e as { shortMessage?: string; reason?: string; message?: string };
+  const err = e as { shortMessage?: string; reason?: string; message?: string; data?: string };
+  if (typeof err.data === "string" && err.data.length >= 10) {
+    try {
+      const parsed = ARENA_INTERFACE.parseError(err.data);
+      if (parsed) return `${parsed.name}(${parsed.args.join(", ")})`;
+    } catch {}
+  }
   return (err.shortMessage ?? err.reason ?? err.message ?? String(e)).slice(0, 200);
 }
