@@ -54,6 +54,11 @@ export const DarwinArenaAbi = [
             "internalType": "uint32[3]",
             "name": "mutationOffsets",
             "type": "uint32[3]"
+          },
+          {
+            "internalType": "uint32",
+            "name": "revealLead",
+            "type": "uint32"
           }
         ],
         "internalType": "struct DarwinArena.Timing",
@@ -1574,6 +1579,19 @@ export const DarwinArenaAbi = [
     "name": "renounceOwnership",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "revealLead",
+    "outputs": [
+      {
+        "internalType": "uint32",
+        "name": "",
+        "type": "uint32"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
