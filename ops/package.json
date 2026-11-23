@@ -1,0 +1,24 @@
+{
+  "name": "darwin-arena-ops",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Darwin Arena keeper (prices, duel lifecycle) and bot opponent",
+  "type": "module",
+  "scripts": {
+    "keeper": "tsx src/main.ts",
+    "setup": "tsx src/setup.ts",
+    "prices": "tsx src/prices.ts",
+    "e2e": "tsx src/e2e.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fhevm/mock-utils": "0.4.2",
+    "@zama-fhe/relayer-sdk": "0.4.1",
+    "ethers": "^6.16.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.30",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}
