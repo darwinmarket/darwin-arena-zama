@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "fund": "tsx src/fund.ts",
     "verify-assets": "tsx src/verify-assets.ts",
-    "fund-minter": "tsx src/fund-minter.ts"
+    "fund-minter": "tsx src/fund-minter.ts",
+    "battery": "tsx src/battery.ts"
   },
   "dependencies": {
     "@fhevm/mock-utils": "0.4.2",
