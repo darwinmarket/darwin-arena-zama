@@ -63,28 +63,29 @@ async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null>
   if (!c) return null;
   const [, ts, last] = (await c.pub.readContract({ ...ORACLE, functionName: "latest" } as never)) as [bigint, bigint, readonly bigint[]];
   if (now - Number(ts) < PRICE_STALE) return null;
+  // Fallback prices from public market data, clamped to the oracle's +/-1 % bound per round
+  const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(BINANCE))}`;
+  const rows = (await (await fetch(url)).json()) as { symbol: string; price: string }[];
+  const by = new Map(rows.map((r) => [r.symbol, Number(r.price)]));
+  const fallback = ASSET_ORDER.map((_, i) => {
+    const p = BigInt(Math.round((by.get(BINANCE[i]) ?? 0) * 10 ** PRICE_DECIMALS));
+    const lo = (last[i] * 9_901n) / 10_000n;
+    const hi = (last[i] * 10_099n) / 10_000n;
+    return p < lo ? lo : p > hi ? hi : p;
+  });
   try {
     const res = await fetch(asset("/api/pyth"), { cache: "no-store" });
     const body = (await res.json()) as { ok: boolean; updateData?: Hex[] };
     if (body.ok && body.updateData) {
       const pyth = (await c.pub.readContract({ ...ORACLE, functionName: "pyth" } as never)) as Hex;
       const fee = (await c.pub.readContract({ address: pyth, abi: PYTH_ABI, functionName: "getUpdateFee", args: [body.updateData] } as never)) as bigint;
-      await call("pushPyth", [body.updateData], ORACLE, fee);
+      await call("pushPyth", [body.updateData, fallback], ORACLE, fee);
       return "pyth";
     }
   } catch {
-    // fall through to the public fallback
+    // Pyth unavailable: bounded public round
   }
-  const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(BINANCE))}`;
-  const rows = (await (await fetch(url)).json()) as { symbol: string; price: string }[];
-  const by = new Map(rows.map((r) => [r.symbol, Number(r.price)]));
-  const prices = ASSET_ORDER.map((_, i) => {
-    const p = BigInt(Math.round((by.get(BINANCE[i]) ?? 0) * 10 ** PRICE_DECIMALS));
-    const lo = (last[i] * 9_901n) / 10_000n;
-    const hi = (last[i] * 10_099n) / 10_000n;
-    return p < lo ? lo : p > hi ? hi : p; // stay inside the oracle's +/-1 % bound
-  });
-  await call("pushPublic", [prices], ORACLE);
+  await call("pushPublic", [fallback], ORACLE);
   return "public";
 }
 
