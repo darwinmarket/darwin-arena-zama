@@ -1,12 +1,15 @@
 /**
- * Market data for the six arena assets, from public endpoints (Binance spot, CoinGecko fallback).
- * Prices are returned as integers with 10 decimals, the ArenaPriceOracle format.
+ * Market data for the six arena assets (the underlyings of the confidential tokens, each with a
+ * Pyth reference feed listed in src/lib/assets.ts), from public endpoints: Binance spot, with
+ * CoinGecko as fallback. Prices are integers with 10 decimals, the ArenaPriceOracle format.
  */
-export const ASSETS = ["SOL", "JUP", "BONK", "WIF", "JTO", "PYTH"] as const;
+import { ARENA_ASSETS } from "../../src/lib/assets";
+
+export const ASSETS = ARENA_ASSETS.map((a) => a.symbol);
 export const PRICE_DECIMALS = 10;
 
-const BINANCE = ["SOLUSDT", "JUPUSDT", "BONKUSDT", "WIFUSDT", "JTOUSDT", "PYTHUSDT"];
-const COINGECKO = ["solana", "jupiter-exchange-solana", "bonk", "dogwifcoin", "jito-governance-token", "pyth-network"];
+const BINANCE = ARENA_ASSETS.map((a) => a.binance);
+const COINGECKO = ARENA_ASSETS.map((a) => a.coingecko);
 
 /** Decimal string -> bigint with 10 decimals, without float rounding. */
 export function toFixed10(value: string | number): bigint {
@@ -29,10 +32,18 @@ async function fromBinance(): Promise<bigint[]> {
 }
 
 async function fromCoinGecko(): Promise<bigint[]> {
-  const url = `https://api.coingecko.com/api/v3/simple/price?ids=${COINGECKO.join(",")}&vs_currencies=usd`;
+  // crypto ids through /simple/price, fiat (gbp) through the BTC-based exchange rates
+  const ids = COINGECKO.filter((id) => id !== "gbp");
+  const url = `https://api.coingecko.com/api/v3/simple/price?ids=${ids.join(",")}&vs_currencies=usd`;
   const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`coingecko ${res.status}`);
   const data = (await res.json()) as Record<string, { usd: number }>;
+  if (COINGECKO.includes("gbp")) {
+    const fx = (await (await fetch("https://api.coingecko.com/api/v3/exchange_rates", { signal: AbortSignal.timeout(8000) })).json()) as {
+      rates: Record<string, { value: number }>;
+    };
+    data.gbp = { usd: fx.rates.usd.value / fx.rates.gbp.value };
+  }
   return COINGECKO.map((id) => {
     const p = data[id]?.usd;
     if (!p) throw new Error(`coingecko missing ${id}`);

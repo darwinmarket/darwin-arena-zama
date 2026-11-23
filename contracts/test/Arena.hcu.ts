@@ -4,7 +4,7 @@ import { fhevm } from "hardhat";
 import {
   Kind,
   TIMING,
-  WIF,
+  PENDLE,
   at,
   basket,
   deployFixture,
@@ -52,17 +52,17 @@ describe("DarwinArena: HCU budget (worst cases)", function () {
   it("lobby and draft transactions", async function () {
     await measure("joinTable (open)", f.arena.connect(f.alice).joinTable(1));
     await measure("joinTable (fill + 3 encrypted mutation draws)", f.arena.connect(f.bob).joinTable(1));
-    const b5 = basket({ SOL: 4, JUP: 4, BONK: 4, WIF: 4, JTO: 4 });
+    const b5 = basket({ cWETH: 4, cWBTC: 4, cZAMA: 4, cPENDLE: 4, cXAUt: 4 });
     await measure("submitBasket (first)", submit(f, 1n, f.alice, b5));
     await measure("submitBasket (second, starts duel)", submit(f, 1n, f.bob, b5));
   });
 
   it("rebalance, mutation and settle with a FREEZE split in the same checkpoint", async function () {
-    // FREEZE at 60 on WIF; next checkpoints split the segment at t=90
-    await f.arena.forceMutations([Kind.Freeze, Kind.Freeze, Kind.Freeze], [WIF, WIF, WIF]);
+    // FREEZE at 60 on PENDLE; next checkpoints split the segment at t=90
+    await f.arena.forceMutations([Kind.Freeze, Kind.Freeze, Kind.Freeze], [PENDLE, PENDLE, PENDLE]);
     const id = await seat(f);
-    const b5 = basket({ SOL: 4, JUP: 4, BONK: 4, WIF: 4, JTO: 4 });
-    const b5b = basket({ JUP: 4, BONK: 4, WIF: 4, JTO: 4, PYTH: 4 });
+    const b5 = basket({ cWETH: 4, cWBTC: 4, cZAMA: 4, cPENDLE: 4, cXAUt: 4 });
+    const b5b = basket({ cWBTC: 4, cZAMA: 4, cPENDLE: 4, cXAUt: 4, ctGBP: 4 });
     await submit(f, id, f.alice, b5);
     await submit(f, id, f.bob, b5b);
 

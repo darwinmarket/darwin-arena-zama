@@ -2,11 +2,12 @@ import { FhevmType } from "@fhevm/hardhat-plugin";
 import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { ethers, fhevm } from "hardhat";
-import type { ArenaPriceOracle, ConfidentialUSDC, DarwinArenaHarness } from "../types";
+import type { ArenaFaucet, ArenaPriceOracle, ConfidentialTokenWrapper, DarwinArenaHarness, MintableERC20Mock } from "../types";
 
 /** Asset order used everywhere on chain. */
-export const ASSETS = ["SOL", "JUP", "BONK", "WIF", "JTO", "PYTH"] as const;
-export const [SOL, JUP, BONK, WIF, JTO, PYTH] = [0, 1, 2, 3, 4, 5];
+export const ASSETS = ["cWETH", "cWBTC", "cZAMA", "cXAUt", "cPENDLE", "ctGBP"] as const;
+// Short aliases used across the tests (index of the encrypted weight on chain)
+export const [WETH, WBTC, ZAMA, XAUT, PENDLE, TGBP] = [0, 1, 2, 3, 4, 5];
 
 export const Status = { None: 0, Open: 1, Drafting: 2, Live: 3, Settled: 4, Finalized: 5, Cancelled: 6 } as const;
 export const Kind = { Double: 0, Freeze: 1, Swap: 2 } as const;
@@ -23,8 +24,8 @@ export const TIMING = {
 };
 export const SCORE_OFFSET = 2n ** 31n;
 
-/** Prices with 10 decimals (SOL 72 USD, JUP 0.24, BONK 0.0000021, WIF 0.12, JTO 0.24, PYTH 0.05). */
-export const BASE_PRICES: bigint[] = [720_000_000_000n, 2_416_000_000n, 21_700n, 1_237_000_000n, 2_425_000_000n, 515_000_000n];
+/** Prices with 10 decimals (ETH 1722, BTC 61400, ZAMA 0.0597, XAUt 3612, PENDLE 1.31, GBP 1.18). */
+export const BASE_PRICES: bigint[] = [17_220_000_000_000n, 614_000_000_000_000n, 597_000_000n, 36_120_000_000_000n, 13_100_000_000n, 11_800_000_000n];
 
 export interface Fixture {
   deployer: HardhatEthersSigner;
@@ -32,7 +33,10 @@ export interface Fixture {
   bob: HardhatEthersSigner;
   carol: HardhatEthersSigner;
   treasury: HardhatEthersSigner;
-  token: ConfidentialUSDC;
+  /** Local stand-in for Zama's cUSDCMock wrapper (same OpenZeppelin ERC-7984 wrapper). */
+  token: ConfidentialTokenWrapper;
+  usdc: MintableERC20Mock;
+  faucet: ArenaFaucet;
   oracle: ArenaPriceOracle;
   arena: DarwinArenaHarness;
   arenaAddress: string;
@@ -41,7 +45,11 @@ export interface Fixture {
 
 export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixture> {
   const [deployer, alice, bob, carol, treasury] = await ethers.getSigners();
-  const token = (await (await ethers.getContractFactory("ConfidentialUSDC")).deploy(deployer.address)) as ConfidentialUSDC;
+  const usdc = (await (await ethers.getContractFactory("MintableERC20Mock")).deploy("USDCMock", "USDCMock", 6)) as MintableERC20Mock;
+  const token = (await (
+    await ethers.getContractFactory("ConfidentialTokenWrapper")
+  ).deploy(await usdc.getAddress(), "Confidential USDC (Mock)", "cUSDCMock")) as ConfidentialTokenWrapper;
+  const faucet = (await (await ethers.getContractFactory("ArenaFaucet")).deploy(await token.getAddress(), 100n * USDC, 3600)) as ArenaFaucet;
   const oracle = (await (await ethers.getContractFactory("ArenaPriceOracle")).deploy(deployer.address)) as ArenaPriceOracle;
   const arena = (await (
     await ethers.getContractFactory("DarwinArenaHarness")
@@ -54,14 +62,14 @@ export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixt
   const until = (await time.latest()) + 365 * 24 * 3600;
   if (opts.fund !== false) {
     for (const p of [alice, bob, carol]) {
-      await token.mint(p.address, 100n * USDC);
+      await faucet.connect(p).claim();
       await token.connect(p).setOperator(arenaAddress, until);
     }
   }
-  return { deployer, alice, bob, carol, treasury, token, oracle, arena, arenaAddress, tokenAddress };
+  return { deployer, alice, bob, carol, treasury, token, usdc, faucet, oracle, arena, arenaAddress, tokenAddress };
 }
 
-/** Basket helper: { SOL: 10, BONK: 10 } in units of 5 % -> [w0..w5]. */
+/** Basket helper: { cWETH: 10, cZAMA: 10 } in units of 5 % -> [w0..w5]. */
 export function basket(legs: Partial<Record<(typeof ASSETS)[number], number>>): number[] {
   return ASSETS.map((a) => legs[a] ?? 0);
 }

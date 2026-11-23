@@ -4,13 +4,13 @@ import { expect } from "chai";
 import { fhevm } from "hardhat";
 import {
   BASE_PRICES,
-  BONK,
-  JUP,
+  ZAMA,
+  WBTC,
   Kind,
-  SOL,
+  WETH,
   ScoreModel,
   TIMING,
-  WIF,
+  PENDLE,
   at,
   basket,
   deployFixture,
@@ -23,8 +23,8 @@ import {
   type Fixture,
 } from "./helpers";
 
-const A = basket({ SOL: 10, JUP: 6, BONK: 4 }); // 50 / 30 / 20
-const B = basket({ BONK: 10, WIF: 6, SOL: 4 }); // 50 / 30 / 20
+const A = basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 }); // 50 / 30 / 20
+const B = basket({ cZAMA: 10, cPENDLE: 6, cWETH: 4 }); // 50 / 30 / 20
 const FLAT = [10_000, 10_000, 10_000, 10_000, 10_000, 10_000];
 
 async function lead(f: Fixture, id: bigint): Promise<number> {
@@ -42,13 +42,13 @@ describe("DarwinArena: duel", function () {
 
   describe("homomorphic scoring", function () {
     it("accumulates weight x return into encrypted pos / neg per player", async function () {
-      // DOUBLE on PYTH: nobody holds it, so it does not affect the scores
+      // DOUBLE on TGBP: nobody holds it, so it does not affect the scores
       await f.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], [5, 5, 5]);
       const id = await startDuel(f, A, B);
       const model = new ScoreModel([A, B], BASE_PRICES);
 
       await at(f, id, 30);
-      const p1 = await pushMoves(f, [10_150, 9_900, 10_500, 9_700, 10_000, 10_000]); // SOL +1.5 %, JUP -1 %, BONK +5 %, WIF -3 %
+      const p1 = await pushMoves(f, [10_150, 9_900, 10_500, 9_700, 10_000, 10_000]); // WETH +1.5 %, WBTC -1 %, ZAMA +5 %, PENDLE -3 %
       await at(f, id, TIMING.mutationOffsets[0]);
       await revealAndApply(f, id);
       model.accrue(p1);
@@ -59,8 +59,8 @@ describe("DarwinArena: duel", function () {
       expect(sb).to.deep.eq({ pos: model.pos[1], neg: model.neg[1] });
       // Alice: 10*15000 + 4*50000 - 6*10000 = 290000 -> +1.45 %
       expect(sa.pos - sa.neg).to.eq(290_000n);
-      // Bob: 10*50000 + 4*15000 - 6*30000 = 380000 -> +1.90 %
-      expect(sb.pos - sb.neg).to.eq(380_000n);
+      // Bob: 10*50000 + 4*15000 (cPENDLE flat) = 560000 -> +2.80 %
+      expect(sb.pos - sb.neg).to.eq(560_000n);
     });
 
     it("a player cannot decrypt the rival's score", async function () {
@@ -78,7 +78,7 @@ describe("DarwinArena: duel", function () {
       await f.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], [5, 5, 5]);
       const id = await startDuel(f, A, B);
       await at(f, id, 30);
-      await pushMoves(f, [20_000, 10_000, 10_000, 10_000, 10_000, 10_000]); // SOL +100 %
+      await pushMoves(f, [20_000, 10_000, 10_000, 10_000, 10_000, 10_000]); // WETH +100 %
       await at(f, id, TIMING.mutationOffsets[0]);
       await revealAndApply(f, id);
       expect((await scoreOf(f, id, f.alice)).pos).to.eq(10n * 200_000n);
@@ -88,12 +88,12 @@ describe("DarwinArena: duel", function () {
       await f.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], [5, 5, 5]);
       const id = await startDuel(f, A, B);
       await at(f, id, 30);
-      await pushMoves(f, [10_300, 10_000, 9_000, 10_000, 10_000, 10_000]); // SOL up, BONK down: Alice leads
+      await pushMoves(f, [10_300, 10_000, 9_000, 10_000, 10_000, 10_000]); // WETH up, ZAMA down: Alice leads
       await at(f, id, TIMING.mutationOffsets[0]);
       await expect(revealAndApply(f, id)).to.not.be.rejected;
       expect(await lead(f, id)).to.eq(1);
 
-      await pushMoves(f, [10_300, 10_000, 12_000, 10_000, 10_000, 10_000]); // BONK rips: Bob leads
+      await pushMoves(f, [10_300, 10_000, 12_000, 10_000, 10_000, 10_000]); // ZAMA rips: Bob leads
       await at(f, id, TIMING.mutationOffsets[1]);
       await revealAndApply(f, id);
       expect(await lead(f, id)).to.eq(2);
@@ -127,15 +127,15 @@ describe("DarwinArena: duel", function () {
     });
 
     it("cannot be applied with forged values", async function () {
-      await f.arena.forceMutations([Kind.Double, Kind.Freeze, Kind.Swap], [SOL, JUP, BONK]);
+      await f.arena.forceMutations([Kind.Double, Kind.Freeze, Kind.Swap], [WETH, WBTC, ZAMA]);
       const id = await startDuel(f, A, B);
       await at(f, id, TIMING.mutationOffsets[0]);
       await f.arena.revealMutation(id);
       const [kh, ah] = await f.arena.mutationHandles(id, 0);
       const res = await fhevm.publicDecrypt([kh, ah]);
-      // claim a SWAP on WIF instead of the committed DOUBLE on SOL
-      await expect(f.arena.applyMutation(id, Kind.Swap, WIF, res.decryptionProof)).to.be.reverted;
-      await f.arena.applyMutation(id, Kind.Double, SOL, res.decryptionProof);
+      // claim a SWAP on PENDLE instead of the committed DOUBLE on WETH
+      await expect(f.arena.applyMutation(id, Kind.Swap, PENDLE, res.decryptionProof)).to.be.reverted;
+      await f.arena.applyMutation(id, Kind.Double, WETH, res.decryptionProof);
     });
 
     it("are revealed strictly in order", async function () {
@@ -163,16 +163,16 @@ describe("DarwinArena: duel", function () {
     });
 
     it("DOUBLE doubles an asset's weight in the score from its scheduled time", async function () {
-      await f.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], [SOL, 5, 5]);
+      await f.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], [WETH, 5, 5]);
       const id = await startDuel(f, A, B);
       const model = new ScoreModel([A, B], BASE_PRICES);
       await at(f, id, 30);
       const p1 = await pushMoves(f, [10_100, ...FLAT.slice(1)]);
       await at(f, id, TIMING.mutationOffsets[0]);
-      expect(await revealAndApply(f, id)).to.deep.eq({ kind: Kind.Double, asset: SOL });
+      expect(await revealAndApply(f, id)).to.deep.eq({ kind: Kind.Double, asset: WETH });
       model.accrue(p1);
-      model.mult[SOL] = 2n;
-      expect((await f.arena.getMatch(id)).multipliers[SOL]).to.eq(2n);
+      model.mult[WETH] = 2n;
+      expect((await f.arena.getMatch(id)).multipliers[WETH]).to.eq(2n);
 
       await at(f, id, 100);
       const p2 = await pushMoves(f, [10_300, ...FLAT.slice(1)]);
@@ -184,21 +184,21 @@ describe("DarwinArena: duel", function () {
     });
 
     it("FREEZE excludes the asset's move for 30 s, then it counts again", async function () {
-      await f.arena.forceMutations([Kind.Freeze, Kind.Double, Kind.Double], [BONK, 5, 5]);
+      await f.arena.forceMutations([Kind.Freeze, Kind.Double, Kind.Double], [ZAMA, 5, 5]);
       const id = await startDuel(f, A, B);
       const model = new ScoreModel([A, B], BASE_PRICES);
       await at(f, id, TIMING.mutationOffsets[0] - 5);
-      const p1 = await pushMoves(f, [10_000, 10_000, 10_200, ...FLAT.slice(3)]); // BONK +2 % before the freeze
+      const p1 = await pushMoves(f, [10_000, 10_000, 10_200, ...FLAT.slice(3)]); // ZAMA +2 % before the freeze
       await at(f, id, TIMING.mutationOffsets[0]);
-      expect(await revealAndApply(f, id)).to.deep.eq({ kind: Kind.Freeze, asset: BONK });
+      expect(await revealAndApply(f, id)).to.deep.eq({ kind: Kind.Freeze, asset: ZAMA });
       model.accrue(p1);
       const m = await f.arena.getMatch(id);
-      expect(m.frozenAsset).to.eq(BONK);
+      expect(m.frozenAsset).to.eq(ZAMA);
       expect(m.frozenUntil).to.eq(m.startAt + BigInt(TIMING.mutationOffsets[0] + TIMING.freezeSeconds));
 
       await at(f, id, 70);
-      const p2 = await pushMoves(f, [10_000, 10_000, 15_000, ...FLAT.slice(3)]); // BONK +47 % while frozen
-      model.accrue(p2, BONK);
+      const p2 = await pushMoves(f, [10_000, 10_000, 15_000, ...FLAT.slice(3)]); // ZAMA +47 % while frozen
+      model.accrue(p2, ZAMA);
       await at(f, id, 120);
       const p3 = await pushMoves(f, [10_000, 10_000, 14_000, ...FLAT.slice(3)]); // after the freeze: counts
       model.accrue(p3);
@@ -210,22 +210,22 @@ describe("DarwinArena: duel", function () {
     });
 
     it("SWAP exchanges the players' encrypted weights in one asset", async function () {
-      await f.arena.forceMutations([Kind.Swap, Kind.Double, Kind.Double], [SOL, 5, 5]);
+      await f.arena.forceMutations([Kind.Swap, Kind.Double, Kind.Double], [WETH, 5, 5]);
       const id = await startDuel(f, A, B);
       await at(f, id, TIMING.mutationOffsets[0]);
-      expect(await revealAndApply(f, id)).to.deep.eq({ kind: Kind.Swap, asset: SOL });
+      expect(await revealAndApply(f, id)).to.deep.eq({ kind: Kind.Swap, asset: WETH });
       const wa = await weightsOf(f, id, f.alice);
       const wb = await weightsOf(f, id, f.bob);
-      expect(wa[SOL]).to.eq(B[SOL]);
-      expect(wb[SOL]).to.eq(A[SOL]);
-      expect(wa[JUP]).to.eq(A[JUP]); // other legs untouched
-      expect(wb[BONK]).to.eq(B[BONK]);
+      expect(wa[WETH]).to.eq(B[WETH]);
+      expect(wb[WETH]).to.eq(A[WETH]);
+      expect(wa[WBTC]).to.eq(A[WBTC]); // other legs untouched
+      expect(wb[ZAMA]).to.eq(B[ZAMA]);
     });
   });
 
   describe("rebalances", function () {
     beforeEach(async function () {
-      await f.arena.forceMutations([Kind.Freeze, Kind.Double, Kind.Double], [SOL, 5, 5]);
+      await f.arena.forceMutations([Kind.Freeze, Kind.Double, Kind.Double], [WETH, 5, 5]);
     });
 
     it("replace the basket with fresh encrypted weights, checkpointing first", async function () {
@@ -233,7 +233,7 @@ describe("DarwinArena: duel", function () {
       const model = new ScoreModel([A, B], BASE_PRICES);
       await at(f, id, 20);
       const p1 = await pushMoves(f, [10_100, 9_900, ...FLAT.slice(2)]);
-      const next = basket({ WIF: 10, JTO: 5, PYTH: 5 });
+      const next = basket({ cPENDLE: 10, cXAUt: 5, ctGBP: 5 });
       await expect(rebalance(f, id, f.alice, next)).to.emit(f.arena, "Rebalanced").withArgs(id, f.alice.address, 1);
       model.accrue(p1);
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(next);
@@ -242,14 +242,14 @@ describe("DarwinArena: duel", function () {
       const p2 = await pushMoves(f, [10_100, 9_900, 10_000, 10_500, 10_100, 9_800]);
       await at(f, id, TIMING.mutationOffsets[0]);
       await revealAndApply(f, id);
-      model.accrue(p2, SOL); // SOL frozen from t=60 but no round after that yet
+      model.accrue(p2, WETH); // WETH frozen from t=60 but no round after that yet
       expect(await scoreOf(f, id, f.alice)).to.deep.eq({ pos: model.pos[0], neg: model.neg[0] });
       expect(await scoreOf(f, id, f.bob)).to.deep.eq({ pos: model.pos[1], neg: model.neg[1] });
     });
 
     it("an invalid rebalance silently keeps the previous basket", async function () {
       const id = await startDuel(f, A, B);
-      await rebalance(f, id, f.alice, basket({ SOL: 20 })); // 1 leg: invalid
+      await rebalance(f, id, f.alice, basket({ cWETH: 20 })); // 1 leg: invalid
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(A);
       expect((await f.arena.getMatch(id)).rebalances[0]).to.eq(1); // still consumed
     });
@@ -265,13 +265,13 @@ describe("DarwinArena: duel", function () {
     it("cannot move a frozen asset", async function () {
       const id = await startDuel(f, A, B);
       await at(f, id, TIMING.mutationOffsets[0]);
-      await revealAndApply(f, id); // SOL frozen
-      // Alice tries to dump SOL (50 %) into WIF; SOL weight is pinned to 10, so the basket sums
+      await revealAndApply(f, id); // WETH frozen
+      // Alice tries to dump WETH (50 %) into PENDLE; WETH weight is pinned to 10, so the basket sums
       // to 30 units -> invalid -> nothing changes.
-      await rebalance(f, id, f.alice, basket({ WIF: 10, JUP: 6, BONK: 4 }));
+      await rebalance(f, id, f.alice, basket({ cPENDLE: 10, cWBTC: 6, cZAMA: 4 }));
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(A);
-      // Keeping SOL and moving the rest works
-      const ok = basket({ SOL: 10, WIF: 5, PYTH: 5 });
+      // Keeping WETH and moving the rest works
+      const ok = basket({ cWETH: 10, cPENDLE: 5, ctGBP: 5 });
       await rebalance(f, id, f.alice, ok);
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(ok);
     });

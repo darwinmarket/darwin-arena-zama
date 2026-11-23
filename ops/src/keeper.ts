@@ -3,8 +3,8 @@
  * draft timeouts, mutation reveal + proof-verified application, settlement, finalisation.
  * It holds no special power over matches: anyone could run these calls.
  */
-import type { Contract } from "ethers";
-import { contracts, log, provider, wallet } from "./env";
+import type { Contract, NonceManager } from "ethers";
+import { contracts, log, managedWallet, provider, send } from "./env";
 import { publicDecrypt } from "./fhe";
 import { fetchPrices } from "./prices";
 
@@ -22,9 +22,10 @@ export class Keeper {
   private lastPush = 0;
   private offsets: number[] = [];
   private settleGrace = 0;
+  private readonly signer: NonceManager = managedWallet("keeper");
 
   constructor() {
-    const c = contracts(wallet("keeper"));
+    const c = contracts(this.signer);
     this.arena = c.arena;
     this.oracle = c.oracle;
   }
@@ -68,6 +69,7 @@ export class Keeper {
       try {
         await this.advance(id, now);
       } catch (e) {
+        this.signer.reset();
         log("keeper", `match ${id}: ${short(e)}`);
       }
     }
@@ -81,6 +83,7 @@ export class Keeper {
       this.lastPush = now;
       log("keeper", `prices pushed (${source})`);
     } catch (e) {
+      this.signer.reset();
       log("keeper", `price push failed: ${short(e)}`);
     }
   }
@@ -91,7 +94,7 @@ export class Keeper {
     const status = Number(m.status);
 
     if (status === Status.Drafting && now > Number(m.draftDeadline)) {
-      await (await this.arena.claimDraftTimeout(id)).wait();
+      await send(this.arena, "claimDraftTimeout", id);
       log("keeper", `match ${id}: draft timeout claimed`);
       return;
     }
@@ -103,18 +106,18 @@ export class Keeper {
       if (applied < revealed) {
         const [kindH, assetH] = await this.arena.mutationHandles(id, applied);
         const { values, proof } = await publicDecrypt([kindH, assetH]);
-        await (await this.arena.applyMutation(id, values[0], values[1], proof)).wait();
+        await send(this.arena, "applyMutation", id, values[0], values[1], proof);
         log("keeper", `match ${id}: mutation ${applied} applied (kind ${values[0]}, asset ${values[1]})`);
         return;
       }
       if (revealed < 3 && now >= start + this.offsets[revealed]) {
-        await (await this.arena.revealMutation(id)).wait();
+        await send(this.arena, "revealMutation", id);
         log("keeper", `match ${id}: mutation ${revealed} revealed`);
         return;
       }
       const end = Number(m.endAt);
       if (now >= end && (applied === 3 || now >= end + this.settleGrace)) {
-        await (await this.arena.settle(id)).wait();
+        await send(this.arena, "settle", id);
         log("keeper", `match ${id}: settled`);
       }
       return;
@@ -123,7 +126,7 @@ export class Keeper {
     if (status === Status.Settled) {
       const [o, sa, sb] = await this.arena.outcomeHandles(id);
       const { values, proof } = await publicDecrypt([o, sa, sb]);
-      await (await this.arena.finalize(id, values[0], values[1], values[2], proof)).wait();
+      await send(this.arena, "finalize", id, values[0], values[1], values[2], proof);
       log("keeper", `match ${id}: finalized, outcome ${values[0]}`);
     }
   }

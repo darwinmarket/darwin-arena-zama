@@ -1,8 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Contract, HDNodeWallet, JsonRpcProvider, Wallet, type Signer } from "ethers";
-import { ArenaPriceOracleAbi, ConfidentialUSDCAbi, DarwinArenaAbi } from "../../src/lib/chain/abis";
+import { Contract, HDNodeWallet, JsonRpcProvider, NonceManager, Wallet, type Signer } from "ethers";
+import {
+  ArenaFaucetAbi,
+  ArenaPriceOracleAbi,
+  ConfidentialTokenWrapperAbi,
+  DarwinArenaAbi,
+  MintableERC20MockAbi,
+} from "../../src/lib/chain/abis";
 import deployments from "../../src/lib/chain/deployments.json" with { type: "json" };
 
 export type NetworkName = "sepolia" | "localhost";
@@ -29,11 +35,18 @@ function roleKey(role: keyof typeof LOCAL_INDEX): string {
   return k.startsWith("0x") ? k : `0x${k}`;
 }
 
-export const provider = new JsonRpcProvider(RPC_URL, CHAIN_ID, { staticNetwork: true, pollingInterval: 2000, cacheTimeout: -1 });
+export const provider = new JsonRpcProvider(RPC_URL, CHAIN_ID, { staticNetwork: true, pollingInterval: 2000, cacheTimeout: -1, batchMaxCount: 1 });
 
-/** Each role sends its transactions sequentially (awaiting receipts), so no nonce manager is needed. */
 export function wallet(role: keyof typeof LOCAL_INDEX): Wallet {
   return new Wallet(roleKey(role), provider);
+}
+
+/**
+ * Long-running signer: tracks its nonce locally (public RPC nodes behind load balancers can
+ * return stale nonces). Call `reset()` after any failed transaction to resync from the chain.
+ */
+export function managedWallet(role: keyof typeof LOCAL_INDEX): NonceManager {
+  return new NonceManager(wallet(role));
 }
 
 export function walletAddress(role: keyof typeof LOCAL_INDEX): string {
@@ -42,15 +55,47 @@ export function walletAddress(role: keyof typeof LOCAL_INDEX): string {
 
 const addresses = (deployments as Record<string, Record<string, string>>)[String(CHAIN_ID)];
 if (!addresses) throw new Error(`no deployment for chain ${CHAIN_ID}: run the contracts deploy + export first`);
-export const ADDRESSES = addresses as { DarwinArena: string; ConfidentialUSDC: string; ArenaPriceOracle: string; deployBlock?: string };
+export const ADDRESSES = addresses as {
+  DarwinArena: string;
+  ArenaPriceOracle: string;
+  ArenaFaucet: string;
+  /** Stake token: Zama's cUSDCMock on Sepolia, the same wrapper deployed locally. */
+  StakeToken: string;
+  deployBlock?: string;
+};
 
 export function contracts(signer: Signer) {
   return {
     arena: new Contract(ADDRESSES.DarwinArena, DarwinArenaAbi, signer),
-    token: new Contract(ADDRESSES.ConfidentialUSDC, ConfidentialUSDCAbi, signer),
+    token: new Contract(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, signer),
+    faucet: new Contract(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, signer),
     oracle: new Contract(ADDRESSES.ArenaPriceOracle, ArenaPriceOracleAbi, signer),
   };
 }
 
+/** The public-mint underlying of the stake wrapper (USDCMock). */
+export async function stakeUnderlying(signer: Signer) {
+  const wrapper = new Contract(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, signer);
+  return new Contract(await wrapper.underlying(), MintableERC20MockAbi, signer);
+}
+
 export const log = (scope: string, ...args: unknown[]) =>
   console.log(new Date().toISOString().slice(11, 19), `[${scope}]`, ...args);
+
+/** Per-transaction gas cap on Sepolia (EIP-7825). */
+const TX_GAS_CAP = 16_000_000n;
+
+/**
+ * Sends `contract.method(...args)` with a 30 % gas margin over the estimate and waits for the
+ * receipt. FHE transactions on Sepolia can run out of gas with the bare estimate.
+ */
+export async function send(contract: Contract, method: string, ...args: unknown[]) {
+  const fn = contract.getFunction(method);
+  const estimate: bigint = await fn.estimateGas(...args);
+  let gasLimit = (estimate * 13n) / 10n;
+  if (gasLimit > TX_GAS_CAP) gasLimit = TX_GAS_CAP;
+  const tx = await fn(...args, { gasLimit });
+  const receipt = await tx.wait();
+  if (!receipt || receipt.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
+  return receipt;
+}
