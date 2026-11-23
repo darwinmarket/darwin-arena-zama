@@ -53,7 +53,10 @@ export function walletAddress(role: keyof typeof LOCAL_INDEX): string {
   return new Wallet(roleKey(role)).address;
 }
 
-const addresses = (deployments as Record<string, Record<string, string>>)[String(CHAIN_ID)];
+const addresses = { ...(deployments as Record<string, Record<string, string>>)[String(CHAIN_ID)] };
+// overrides, e.g. to sweep matches of a previous deployment
+if (process.env.ARENA) addresses.DarwinArena = process.env.ARENA;
+if (process.env.ORACLE) addresses.ArenaPriceOracle = process.env.ORACLE;
 if (!addresses) throw new Error(`no deployment for chain ${CHAIN_ID}: run the contracts deploy + export first`);
 export const ADDRESSES = addresses as {
   DarwinArena: string;
