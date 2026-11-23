@@ -3,7 +3,12 @@ import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
 
+// Served at darwin.market/arena-zama in production: the hosting build sets
+// NEXT_PUBLIC_BASE_PATH=/arena-zama. Locally it stays unset and the app lives at /.
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || undefined;
+
 const nextConfig: NextConfig = {
+  basePath,
   webpack: (config, { isServer }) => {
     if (!isServer) {
       // The FHEVM mock client (local chain only) imports the Node build of the relayer SDK;
