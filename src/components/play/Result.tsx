@@ -7,10 +7,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PlayerCard } from "@/components/PlayerCard";
-import { Panel, pct } from "@/components/ui";
-import { finalize as finalizeTx, settle as settleTx, type OnChainMatch } from "@/lib/chain/arena";
+import { Panel, pct, pctFine } from "@/components/ui";
+import { finalize as finalizeTx, settle as settleTx, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { ADDRESSES, MatchStatus, OUTCOME, addressUrl, scorePercent } from "@/lib/chain/config";
-import { toPlayer, useArenaTiming, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
+import { toPlayer, useArenaTiming, useDecrypt, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
+import { ASSET_ORDER } from "@/lib/chain/config";
+import type { BasketLeg } from "@/lib/types";
 import { POINTS } from "@/lib/mock";
 import { useProfile } from "@/lib/store";
 import type { DuelOutcome } from "./Duel";
@@ -44,7 +46,17 @@ export function Result({
   const won = finalized && code === (side === 0 ? OUTCOME.AWins : OUTCOME.BWins);
   const myScore = finalized ? scorePercent(match.finalScores[side]) : (local?.myScore ?? 0);
   const oppScore = finalized ? scorePercent(match.finalScores[1 - side]) : NaN;
-  const outcome = { myScore, oppScore, myBasket: local?.myBasket ?? [] };
+  // Your final basket (after swaps / rebalances), decrypted locally. The rival's stays encrypted.
+  const decrypt = useDecrypt();
+  const [myBasket, setMyBasket] = useState<BasketLeg[]>(local?.myBasket ?? []);
+  useEffect(() => {
+    if (!address) return;
+    weightHandles(matchId, address)
+      .then((hs) => decrypt(hs.map((h) => ({ handle: h, contract: ADDRESSES.DarwinArena }))))
+      .then((w) => setMyBasket(ASSET_ORDER.map((symbol, i) => ({ symbol, weight: Number(w[i]) * 5 })).filter((l) => l.weight > 0)))
+      .catch(() => {});
+  }, [address, matchId, decrypt]);
+  const outcome = { myScore, oppScore, myBasket };
   const prize = (stake * 2 * 0.95).toFixed(2);
 
   // Anyone can push the last steps if the keeper is slow: settle, then finalize with the KMS proof.
@@ -69,7 +81,7 @@ export function Result({
         await finalizeTx(matchId);
       }
     } catch (e) {
-      setError((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(null);
     }
@@ -101,7 +113,7 @@ export function Result({
               {void_ ? "VOID" : draw ? "DRAW" : won ? "SURVIVED" : "EXTINCT"}
             </div>
             <div className="mt-3 text-2xl font-black">
-              {pct(outcome.myScore)} <span className="text-base text-neutral-400">vs</span> {pct(outcome.oppScore)}
+              {pctFine(outcome.myScore)} <span className="text-base text-neutral-400">vs</span> {pctFine(outcome.oppScore)}
             </div>
             <div className="mt-2 text-neutral-400">
               {void_ ? (
@@ -139,7 +151,7 @@ export function Result({
             <PlayerCard player={me} />
             <div className="mt-3 flex items-end justify-between">
               <div>
-                <div className="text-3xl font-black">{pct(outcome.myScore)}</div>
+                <div className="text-3xl font-black">{pctFine(outcome.myScore)}</div>
                 <div className="text-xs text-neutral-400">
                   {won ? "Survived" : "Extinct"} vs {rival.name}
                 </div>
