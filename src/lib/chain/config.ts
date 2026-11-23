@@ -17,6 +17,8 @@ type Deployment = {
   ArenaFaucet: `0x${string}`;
   /** Zama's cUSDCMock on Sepolia (registry-verified), the same wrapper locally. */
   StakeToken: `0x${string}`;
+  /** Mints a winner's basket as Zama confidential tokens (optional per network). */
+  BasketMinter?: `0x${string}`;
   cWBTC?: `0x${string}`;
   cPENDLE?: `0x${string}`;
   deployBlock?: string;

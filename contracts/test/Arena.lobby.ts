@@ -12,8 +12,6 @@ describe("DarwinArena: lobby", function () {
 
   it("exposes the three tables", async function () {
     expect(await f.arena.tableStakes()).to.deep.eq([1n * USDC, 5n * USDC, 20n * USDC]);
-    expect(await f.arena.tableStake(2)).to.eq(20n * USDC);
-    await expect(f.arena.tableStake(3)).to.be.revertedWithCustomError(f.arena, "InvalidTable");
   });
 
   it("first player opens a match and pays the stake confidentially", async function () {

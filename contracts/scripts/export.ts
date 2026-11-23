@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { join } from "path";
 
-const CONTRACTS = ["DarwinArena", "ArenaPriceOracle", "ArenaFaucet"] as const;
+const CONTRACTS = ["DarwinArena", "ArenaPriceOracle", "ArenaFaucet", "BasketMinter"] as const;
 /** ABI-only exports (the deployed instances are Zama's or resolved through the registry). */
 const ABI_ONLY = ["ConfidentialTokenWrapper", "MintableERC20Mock"] as const;
 /** Address-only exports: Sepolia mirrors of mainnet-only confidential tokens. */

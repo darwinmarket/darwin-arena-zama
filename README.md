@@ -22,9 +22,10 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0x756d82c363a1995fEC2C7Ace08800647e690DAf3`](https://sepolia.etherscan.io/address/0x756d82c363a1995fEC2C7Ace08800647e690DAf3) | the game |
+| `DarwinArena` | [`0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB`](https://sepolia.etherscan.io/address/0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB) | the game |
 | `ArenaPriceOracle` | [`0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765`](https://sepolia.etherscan.io/address/0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765) | round-based price feed |
 | `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
+| `BasketMinter` | [`0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390`](https://sepolia.etherscan.io/address/0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -99,6 +100,16 @@ What becomes public, and when:
 A SWAP is a deliberate, symmetric information event: after a swap each player holds (and can
 decrypt) the rival's former weight for one asset. It is part of the mutation's design.
 
+### Mint this basket
+
+The winner of a duel can **mint their basket as real confidential tokens**: `BasketMinter` sends
+cWETH, cWBTC, cZAMA, cXAUt, cPENDLE and ctGBP (Zama's Sepolia wrappers and our mirrors) in the
+proportions of the winner's final basket, worth about 10 USD at mint time. Each amount is
+`FHE.mul(encrypted weight, public unit amount)` paid with an ERC-7984 `confidentialTransfer`: the
+composition is never decrypted, not even by the minting. At `finalize`, the arena grants the minter
+ACL on the winner's weights only (never the loser's). The reserves are funded by minting the
+public underlyings and wrapping them into Zama's confidential tokens (`ops: npm run fund-minter`).
+
 ## Fairness and verifiability
 
 - **Randomness**: mutations come from the FHEVM encrypted PRNG, drawn in the transaction that fills
@@ -150,6 +161,7 @@ decrypt) the rival's former weight for one asset. It is part of the mutation's d
 | `contracts/contracts/DarwinArena.sol` | matchmaking, encrypted draft, scoring, mutations, settlement, profiles |
 | `contracts/contracts/ArenaPriceOracle.sol` | round-based price feed with `roundAtOrBefore` |
 | `contracts/contracts/ArenaFaucet.sol` | mint public underlying + wrap to the player |
+| `contracts/contracts/BasketMinter.sol` | winners mint their basket as confidential tokens (FHE amounts) |
 | `contracts/contracts/tokens/` | `ConfidentialTokenWrapper` (OZ ERC-7984 wrapper) and `MintableERC20Mock` |
 | `contracts/test/` | FHEVM-mock test suites + HCU budget |
 | `ops/src/` | keeper, bot, setup, e2e round, on-chain battery, registry verification |
@@ -161,13 +173,14 @@ decrypt) the rival's former weight for one asset. It is part of the mutation's d
 ### Tests
 
 ```bash
-cd contracts && npm install && npx hardhat test     # 79 passing
+cd contracts && npm install && npx hardhat test     # 86 passing
 ```
 
 Suites: lobby, encrypted draft validity matrix and ACL isolation, homomorphic scoring, leader
 beacon, each mutation, rebalances (valid, invalid, frozen, limit, pending mutation), draft timeouts,
 cancellations, payouts and fees on every table, draws, invalid drafts, unfunded seats (void),
-`finalize` proofs (forged values rejected), ranks and streaks, faucet/wrapper behaviour.
+`finalize` proofs (forged values rejected), ranks and streaks, faucet/wrapper behaviour, basket
+minting (proportional encrypted amounts, winner-only, once, minter ACL limited to the winner).
 
 HCU budget (worst cases, limits 20M global / 5M depth per transaction):
 
@@ -192,8 +205,9 @@ NEXT_PUBLIC_CHAIN=localhost npm run dev -- -p 3041                   # front (re
 ### Sepolia
 
 ```bash
-cd contracts && KEEPER_ADDRESS=<keeper> npm run deploy:sepolia && npx hardhat deploy --network sepolia --tags Mirrors && npm run export
+cd contracts && KEEPER_ADDRESS=<keeper> npm run deploy:sepolia      # arena, faucet, oracle, mirrors, minter
 cd ops && NETWORK=sepolia npm run setup          # gas for keeper + bot, oracle updater, bot bankroll
+NETWORK=sepolia npm run fund-minter              # minter reserves: mint underlyings + wrap
 NETWORK=sepolia npm run keeper                   # keeper + bot (ROLE=keeper or ROLE=bot to split)
 NETWORK=sepolia npm run verify-assets            # registry checks
 npm run dev -- -p 3041                           # front (defaults to Sepolia)
@@ -211,11 +225,6 @@ balances** against the expected payout. Results and fixes are in [FINDINGS.md](F
 
 ## Limitations and next steps
 
-- **Mint the winning basket**: the "Minter" badge is designed for minting a confidential basket of
-  the six wrapped tokens with amounts derived from the *encrypted* weights (`FHE.mul` of an
-  encrypted weight by a public unit amount, paid by `confidentialTransfer` from a vault pre-funded
-  by wrapping the public-mint underlyings). It needs the arena to grant the vault ACL on the
-  winner's weights; not shipped yet.
 - **Oracle**: keeper-fed (trusted for prices). With a Hermes API key the keeper could post Pyth
   updates instead.
 - **Stake size** is public (tables are the matchmaking key); balances and transfers stay encrypted.

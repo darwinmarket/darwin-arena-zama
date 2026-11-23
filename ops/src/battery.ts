@@ -20,6 +20,7 @@ import { Contract, HDNodeWallet, Mnemonic, NonceManager, Wallet, formatEther, pa
 import { ADDRESSES, NETWORK, contracts, log, provider, send, stakeUnderlying, wallet } from "./env";
 import { encryptWeights, fhe } from "./fhe";
 import { randomBasket } from "./bot";
+import { BasketMinterAbi } from "../../src/lib/chain/abis";
 import { Status } from "./keeper";
 
 const PLAYERS = Number(process.env.PLAYERS ?? 16);
@@ -200,6 +201,7 @@ interface Result {
   expectedDeltaA?: string;
   expectedDeltaB?: string;
   seconds?: number;
+  basketMinted?: boolean;
   ok: boolean;
   error?: string;
 }
@@ -302,6 +304,14 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
     res.expectedDeltaA = fmt(ea);
     res.expectedDeltaB = fmt(eb);
     const payoutOk = a1 - a0 === ea && b1 - b0 === eb;
+    // Winners of a played duel mint their basket as Zama confidential tokens
+    const minterAddr = (ADDRESSES as unknown as Record<string, string>).BasketMinter;
+    if (minterAddr && (outcome === 1 || outcome === 2) && !m.forfeit) {
+      const winner = outcome === 1 ? A : B;
+      const minter = new Contract(minterAddr, BasketMinterAbi, winner.signer);
+      await send(minter, "mintBasket", id);
+      res.basketMinted = true;
+    }
     const outcomeOk = sc.expect === undefined || sc.expect === outcome;
     res.ok = payoutOk && outcomeOk;
     if (!payoutOk) res.error = "payout mismatch";
@@ -370,6 +380,7 @@ const summary = {
   outcomes: Object.fromEntries(OUTCOMES.map((o) => [o, results.filter((r) => r.outcome === o).length])),
   mutations: Object.fromEntries(KINDS.map((k) => [k, results.flatMap((r) => r.mutations ?? []).filter((m) => m.startsWith(k)).length])),
   rebalances: results.reduce((s, r) => s + (r.rebalances?.[0] ?? 0) + (r.rebalances?.[1] ?? 0), 0),
+  basketsMinted: results.filter((r) => r.basketMinted).length,
   deployerEthSpent: formatEther(ethStart - ethEnd),
   deployerEthLeft: formatEther(ethEnd),
   finishedAt: new Date().toISOString(),
