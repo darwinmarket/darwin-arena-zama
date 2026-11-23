@@ -86,11 +86,28 @@ export class Keeper {
     if (failed) this.signer.reset();
   }
 
+  /**
+   * Pyth first (trustless: a signed Hermes update any account could post), with bounded fallback
+   * prices for feeds the API key does not cover; keeper market-data round when Pyth is unavailable.
+   */
   async pushPrices(now: number) {
     try {
+      const update = NETWORK === "sepolia" ? await fetchPythUpdate().catch(() => null) : null;
+      if (update) {
+        try {
+          const pyth = new Contract(await this.oracle.pyth(), ["function getUpdateFee(bytes[]) view returns (uint256)"], this.oracle.runner);
+          const fee: bigint = await pyth.getUpdateFee(update);
+          const [, , last] = await this.oracle.latest();
+          await send(this.oracle, "pushPyth", update, await boundedFallback(last), { value: fee });
+          this.lastPush = now;
+          log("keeper", "prices pushed (pyth)");
+          return;
+        } catch (e) {
+          log("keeper", `pyth round failed, falling back: ${short(e)}`);
+        }
+      }
       const { prices, source } = await fetchPrices();
-      const tx = await this.oracle.pushPrices(prices);
-      await tx.wait();
+      await send(this.oracle, "pushPrices", prices);
       this.lastPush = now;
       log("keeper", `prices pushed (${source})`);
     } catch (e) {
