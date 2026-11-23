@@ -310,6 +310,8 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         }
         s.valid[side] = valid;
         FHE.allowThis(valid);
+        FHE.allow(valid, msg.sender); // the owner may check their own draft, nobody else
+
         m.submitted[side] = true;
         emit BasketSubmitted(id, msg.sender);
 
