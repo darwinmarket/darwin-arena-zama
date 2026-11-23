@@ -110,15 +110,15 @@ export class Bot {
     if (!this.plans.has(id)) {
       // rebalance in a quiet window between two mutations, or not at all
       const windows = [
-        [this.offsets[0] + 25, this.offsets[1] - 15],
-        [this.offsets[1] + 25, this.offsets[2] - 15],
+        [this.offsets[0] + 25, this.offsets[1] - 40],
+        [this.offsets[1] + 25, this.offsets[2] - 40],
       ];
       const [lo, hi] = windows[Math.floor(Math.random() * windows.length)];
       this.plans.set(id, Math.random() < REBALANCE_CHANCE ? lo + Math.floor(Math.random() * Math.max(1, hi - lo)) : 0);
     }
     const plan = this.plans.get(id)!;
     const applied = Number(m.mutationsApplied);
-    const pendingMutation = applied < 3 && now >= start + this.offsets[applied];
+    const pendingMutation = applied < 3 && now >= start + this.offsets[applied] - 30;
     if (plan === 0 || now < start + plan || now >= Number(m.endAt) || pendingMutation) return;
 
     const [, p0] = await this.oracle.getRound(m.startRoundId);
