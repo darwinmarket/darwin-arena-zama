@@ -6,11 +6,12 @@
 // wrapped into Zama's cUSDCMock), joins the player's table, submits an encrypted basket through
 // the relayer SDK exactly like a human, and sometimes rebalances. It signs its own transactions.
 import { sendTransaction, waitForTransactionReceipt } from "@wagmi/core";
-import { createPublicClient, createWalletClient, http, parseEther, type Hex } from "viem";
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { parseEther, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { ArenaFaucetAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
-import { ADDRESSES, CHAIN, MatchStatus, RPC_URL } from "./config";
+import { ADDRESSES, CHAIN, MatchStatus } from "./config";
 import { encryptBasket } from "./fhe";
+import { sessionClients, sessionWrite } from "./sessionKey";
 import { wagmiConfig } from "./wagmi";
 
 const KEY = `darwin-arena:practice-bot:${CHAIN.id}`;
@@ -18,32 +19,11 @@ export const PRACTICE_BOT_NAME = "Practice Bot";
 /** Gas the player's wallet sends the bot once (FHE transactions are cheap on Sepolia). */
 const GAS_TOP_UP = parseEther("0.003");
 const MIN_GAS = parseEther("0.001");
-const TX_GAS_CAP = 16_000_000n;
-
-function botKey(): Hex {
-  let k = localStorage.getItem(KEY) as Hex | null;
-  if (!k) {
-    k = generatePrivateKey();
-    localStorage.setItem(KEY, k);
-  }
-  return k;
-}
-
 export function practiceBot() {
-  const account = privateKeyToAccount(botKey());
-  const transport = http(RPC_URL);
-  const pub = createPublicClient({ chain: CHAIN, transport });
-  const wallet = createWalletClient({ chain: CHAIN, transport, account });
-
-  async function write(address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) {
-    const req = { address, abi, functionName, args, account } as never;
-    const estimate = await pub.estimateContractGas(req);
-    const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
-    const hash = await wallet.writeContract({ ...(req as object), gas } as never);
-    const receipt = await pub.waitForTransactionReceipt({ hash });
-    if (receipt.status !== "success") throw new Error(`practice bot: ${functionName} reverted`);
-    return receipt;
-  }
+  const { account, pub } = sessionClients(true)!;
+  // every transaction of the session key goes through one serialized queue (no nonce races)
+  const write = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
+    sessionWrite({ address, abi }, functionName, args);
 
   const read = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
     pub.readContract({ address, abi, functionName, args } as never) as Promise<unknown>;
