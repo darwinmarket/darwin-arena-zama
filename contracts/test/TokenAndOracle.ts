@@ -4,7 +4,7 @@ import { expect } from "chai";
 import { fhevm } from "hardhat";
 import { BASE_PRICES, USDC, balanceOf, deployFixture, pushPrices, type Fixture } from "./helpers";
 
-describe("ConfidentialUSDC", function () {
+describe("ArenaFaucet + confidential wrapper (cUSDCMock pattern)", function () {
   let f: Fixture;
 
   beforeEach(async function () {
@@ -12,35 +12,51 @@ describe("ConfidentialUSDC", function () {
     f = await deployFixture({ fund: false });
   });
 
-  it("faucet mints 100 encrypted cUSDC only the holder can decrypt", async function () {
-    await f.token.connect(f.alice).faucet();
+  it("mints the public underlying and wraps it: 100 encrypted cUSDC only the holder can decrypt", async function () {
+    await expect(f.faucet.connect(f.alice).claim()).to.emit(f.faucet, "Claimed");
     expect(await balanceOf(f, f.alice)).to.eq(100n * USDC);
+    // the underlying sits in the wrapper, not with the player
+    expect(await f.usdc.balanceOf(f.alice.address)).to.eq(0n);
+    expect(await f.usdc.balanceOf(f.tokenAddress)).to.eq(100n * USDC);
     const handle = await f.token.confidentialBalanceOf(f.alice.address);
     await expect(
       fhevm.userDecryptEuint(FhevmType.euint64, handle, f.tokenAddress, f.bob), // bob has no ACL
     ).to.be.rejected;
   });
 
-  it("faucet enforces a cooldown", async function () {
-    await f.token.connect(f.alice).faucet();
-    await expect(f.token.connect(f.alice).faucet()).to.be.revertedWithCustomError(f.token, "FaucetCooldown");
+  it("enforces a cooldown per account", async function () {
+    await f.faucet.connect(f.alice).claim();
+    await expect(f.faucet.connect(f.alice).claim()).to.be.revertedWithCustomError(f.faucet, "FaucetCooldown");
+    await f.faucet.connect(f.bob).claim(); // others are not affected
     await time.increase(3600);
-    await f.token.connect(f.alice).faucet();
+    await f.faucet.connect(f.alice).claim();
     expect(await balanceOf(f, f.alice)).to.eq(200n * USDC);
   });
 
-  it("only the owner can mint", async function () {
-    await expect(f.token.connect(f.alice).mint(f.alice.address, 1)).to.be.revertedWithCustomError(
-      f.token,
-      "OwnableUnauthorizedAccount",
-    );
-    await f.token.mint(f.bob.address, 7n * USDC);
+  it("wraps like Zama's wrappers: 6 decimals, rate 1 for a 6-decimal underlying", async function () {
+    expect(await f.token.decimals()).to.eq(6);
+    expect(await f.token.rate()).to.eq(1n);
+    expect(await f.token.underlying()).to.eq(await f.usdc.getAddress());
+    expect(await f.token.symbol()).to.eq("cUSDCMock");
+  });
+
+  it("anyone can also wrap manually (approve + wrap)", async function () {
+    await f.usdc.mint(f.bob.address, 7n * USDC);
+    await f.usdc.connect(f.bob).approve(f.tokenAddress, 7n * USDC);
+    await f.token.connect(f.bob).wrap(f.bob.address, 7n * USDC);
     expect(await balanceOf(f, f.bob)).to.eq(7n * USDC);
   });
 
-  it("uses 6 decimals and the cUSDC symbol", async function () {
-    expect(await f.token.decimals()).to.eq(6);
-    expect(await f.token.symbol()).to.eq("cUSDC");
+  it("the mock underlying caps a single mint at 1,000,000 tokens", async function () {
+    await expect(f.usdc.mint(f.bob.address, 1_000_001n * USDC)).to.be.revertedWithCustomError(f.usdc, "MaxMintExceeded");
+  });
+
+  it("an 8-decimal underlying (WBTC mirror) wraps at rate 100 into 6 decimals", async function () {
+    const { ethers } = await import("hardhat");
+    const wbtc = await (await ethers.getContractFactory("MintableERC20Mock")).deploy("Wrapped BTC", "WBTC", 8);
+    const cwbtc = await (await ethers.getContractFactory("ConfidentialTokenWrapper")).deploy(await wbtc.getAddress(), "Confidential WBTC", "cWBTC");
+    expect(await cwbtc.decimals()).to.eq(6);
+    expect(await cwbtc.rate()).to.eq(100n);
   });
 });
 

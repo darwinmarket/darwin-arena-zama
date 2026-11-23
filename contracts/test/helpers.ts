@@ -2,7 +2,7 @@ import { FhevmType } from "@fhevm/hardhat-plugin";
 import { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signers";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { ethers, fhevm } from "hardhat";
-import type { ArenaPriceOracle, ConfidentialUSDC, DarwinArenaHarness } from "../types";
+import type { ArenaFaucet, ArenaPriceOracle, ConfidentialTokenWrapper, DarwinArenaHarness, MintableERC20Mock } from "../types";
 
 /** Asset order used everywhere on chain. */
 export const ASSETS = ["SOL", "JUP", "BONK", "WIF", "JTO", "PYTH"] as const;
@@ -32,7 +32,10 @@ export interface Fixture {
   bob: HardhatEthersSigner;
   carol: HardhatEthersSigner;
   treasury: HardhatEthersSigner;
-  token: ConfidentialUSDC;
+  /** Local stand-in for Zama's cUSDCMock wrapper (same OpenZeppelin ERC-7984 wrapper). */
+  token: ConfidentialTokenWrapper;
+  usdc: MintableERC20Mock;
+  faucet: ArenaFaucet;
   oracle: ArenaPriceOracle;
   arena: DarwinArenaHarness;
   arenaAddress: string;
@@ -41,7 +44,11 @@ export interface Fixture {
 
 export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixture> {
   const [deployer, alice, bob, carol, treasury] = await ethers.getSigners();
-  const token = (await (await ethers.getContractFactory("ConfidentialUSDC")).deploy(deployer.address)) as ConfidentialUSDC;
+  const usdc = (await (await ethers.getContractFactory("MintableERC20Mock")).deploy("USDCMock", "USDCMock", 6)) as MintableERC20Mock;
+  const token = (await (
+    await ethers.getContractFactory("ConfidentialTokenWrapper")
+  ).deploy(await usdc.getAddress(), "Confidential USDC (Mock)", "cUSDCMock")) as ConfidentialTokenWrapper;
+  const faucet = (await (await ethers.getContractFactory("ArenaFaucet")).deploy(await token.getAddress(), 100n * USDC, 3600)) as ArenaFaucet;
   const oracle = (await (await ethers.getContractFactory("ArenaPriceOracle")).deploy(deployer.address)) as ArenaPriceOracle;
   const arena = (await (
     await ethers.getContractFactory("DarwinArenaHarness")
@@ -54,11 +61,11 @@ export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixt
   const until = (await time.latest()) + 365 * 24 * 3600;
   if (opts.fund !== false) {
     for (const p of [alice, bob, carol]) {
-      await token.mint(p.address, 100n * USDC);
+      await faucet.connect(p).claim();
       await token.connect(p).setOperator(arenaAddress, until);
     }
   }
-  return { deployer, alice, bob, carol, treasury, token, oracle, arena, arenaAddress, tokenAddress };
+  return { deployer, alice, bob, carol, treasury, token, usdc, faucet, oracle, arena, arenaAddress, tokenAddress };
 }
 
 /** Basket helper: { SOL: 10, BONK: 10 } in units of 5 % -> [w0..w5]. */

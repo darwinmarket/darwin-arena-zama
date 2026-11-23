@@ -5,14 +5,14 @@
  *  - mints cUSDC to the bot, approves the arena as operator, names the bot.
  */
 import { formatEther, parseEther } from "ethers";
-import { ADDRESSES, NETWORK, contracts, log, provider, wallet, walletAddress, send } from "./env";
+import { ADDRESSES, NETWORK, contracts, log, provider, send, stakeUnderlying, wallet, walletAddress } from "./env";
 import { fetchPrices } from "./prices";
 
 const GAS_TARGET = parseEther(process.env.GAS_TARGET ?? (NETWORK === "sepolia" ? "0.4" : "10"));
 const BOT_CUSDC = 10_000n * 1_000_000n;
 
 const deployer = wallet("deployer");
-const { oracle, token } = contracts(deployer);
+const { oracle } = contracts(deployer);
 const keeper = walletAddress("keeper");
 const bot = walletAddress("bot");
 
@@ -35,11 +35,15 @@ const { prices, source } = await fetchPrices();
 await send(oracle, "pushPrices", prices);
 log("setup", `first price round pushed (${source})`);
 
-await send(token, "mint", bot, BOT_CUSDC);
-log("setup", "minted 10,000 cUSDC to the bot");
-
+// Bot bankroll: mint the public underlying (USDCMock) and wrap it into the confidential stake token.
 const botSigner = wallet("bot");
 const { token: botToken, arena: botArena } = contracts(botSigner);
+const usdc = await stakeUnderlying(botSigner);
+await send(usdc, "mint", bot, BOT_CUSDC);
+await send(usdc, "approve", ADDRESSES.StakeToken, BOT_CUSDC);
+await send(botToken, "wrap", bot, BOT_CUSDC);
+log("setup", "bot minted and wrapped 10,000 cUSDCMock");
+
 const until = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
 await send(botToken, "setOperator", ADDRESSES.DarwinArena, until);
 await send(botArena, "setName", "Darwin Bot");
