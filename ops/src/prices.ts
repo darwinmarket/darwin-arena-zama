@@ -3,6 +3,9 @@
  * Pyth reference feed listed in src/lib/assets.ts), from public endpoints: Binance spot, with
  * CoinGecko as fallback. Prices are integers with 10 decimals, the ArenaPriceOracle format.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { ARENA_ASSETS } from "../../src/lib/assets";
 
 export const ASSETS = ARENA_ASSETS.map((a) => a.symbol);
@@ -49,6 +52,27 @@ async function fromCoinGecko(): Promise<bigint[]> {
     if (!p) throw new Error(`coingecko missing ${id}`);
     return toFixed10(p);
   });
+}
+
+/** Pyth API key from env PYTH_API_KEY or ~/.config/zama/pyth.key (never logged). */
+function pythKey(): string | undefined {
+  if (process.env.PYTH_API_KEY) return process.env.PYTH_API_KEY.trim();
+  const file = join(homedir(), ".config", "zama", "pyth.key");
+  return existsSync(file) ? readFileSync(file, "utf8").trim() : undefined;
+}
+
+/** Signed Pyth Hermes update for the six feeds (posted on chain with oracle.pushPyth). */
+export async function fetchPythUpdate(): Promise<string[] | null> {
+  const key = pythKey();
+  if (!key) return null;
+  const ids = ARENA_ASSETS.map((a) => `ids[]=${a.pythFeed}`).join("&");
+  const res = await fetch(`https://hermes.pyth.network/v2/updates/price/latest?${ids}&encoding=hex`, {
+    headers: { Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`hermes ${res.status}`);
+  const body = (await res.json()) as { binary: { data: string[] } };
+  return body.binary.data.map((d) => `0x${d}`);
 }
 
 export async function fetchPrices(): Promise<{ prices: bigint[]; source: string }> {
