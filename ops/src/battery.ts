@@ -178,6 +178,7 @@ function waves(n: number): Scenario[][] {
     [r(0), r(0), r(0, true), r(1), r(1, true), r(1, true), r(2), r(2, true)],
     special,
   ];
+  if (process.env.SCENARIOS === "rebalance") return Array.from({ length: n }, () => [0, 1, 2, 0, 1, 2, 1, 2].map((t) => ({ ...r(t, true), rebalanceB: true })));
   while (plan.length < n) plan.push([r(0, true), r(1), r(1, true), r(2), r(2, true), r(0), r(1, true), r(2, true)]);
   return plan.slice(0, n);
 }
@@ -269,7 +270,8 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
         const now = Number((await provider.getBlock("latest"))!.timestamp);
         const start = Number(m.startAt);
         const applied = Number(m.mutationsApplied);
-        const inWindow = applied === 1 && now >= start + 75 && now <= start + 150 - 45;
+        // quiet windows between mutations (rebalances are refused while one is due)
+        const inWindow = (applied === 1 && now <= start + 150 - 35) || (applied === 2 && now <= start + 240 - 35);
         const frozen = Number(m.frozenAsset) !== 255 && now < Number(m.frozenUntil);
         if (inWindow && !frozen) {
           await Promise.all(
