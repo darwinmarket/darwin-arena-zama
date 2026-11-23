@@ -21,6 +21,9 @@ on-chain test battery report is at the end.
 | F12 | Keeper logs showed `execution reverted (unknown custom error)` when a step raced a stale view, which made runs hard to audit. | Sepolia battery | Custom errors are decoded with the arena ABI in logs (e.g. `MutationNotDue(5, 1)`). |
 | F13 | The battery's rebalance window (only between 75 s and 105 s) was too narrow once 8 duels shared one keeper: the first mutation often landed after 105 s, so no rebalance was sent (0 in the first full run). | Sepolia battery | Rebalances are attempted in both quiet windows (after the 1st and 2nd mutations, up to 35 s before the next one); a dedicated rebalance wave was run. |
 
+| F14 | With 8 concurrent duels on one keeper, mutations land 30 to 60 s after their schedule (reveal, relayer public decryption, apply), which shortens the rebalance windows: in the rebalance wave only 6 of 16 requested rebalances found a window. | Sepolia battery | Documented; the front shows when rebalances unlock. Next step: shard matches across several keepers or let players apply due mutations themselves (the call is permissionless). |
+| F15 | The battery read a balance "before" a duel while the RPC still showed the pre-bankroll state, reporting a +1000 cUSDC delta on a cancelled match (a measurement artefact; the refund itself was correct). | Sepolia battery | "Before" balances are also read once the RPC view has settled. |
+
 ## On-chain test battery (Sepolia)
 
 `ops/src/battery.ts` on the live deployment (arena `0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB`,
@@ -42,5 +45,9 @@ Each duel is checked end to end: outcome vs scenario, and both players' cUSDC ba
 | Concurrency | 8 duels in parallel per wave, one keeper |
 | Duel wall time | 195 s (forfeit) to 688 s, typically 8 to 10 min including draft, settle and finalize |
 | Sepolia ETH | 0.36 ETH spent by the deployer (mostly gas sent to the 17 wallets), 4.67 left |
+
+**Rebalance wave (8 concurrent duels, both players asked to rebalance): 8 / 8 duels PASS** with
+exact decrypted payouts, 6 encrypted rebalances landed, 24 mutations, 8 baskets minted. The
+cancelled-match check in that run failed on a stale "before" read (F15), not on the refund.
 
 Raw results: `ops/battery-results/`.
