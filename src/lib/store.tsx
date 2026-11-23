@@ -1,29 +1,62 @@
 "use client";
 
-// État partagé de la personnalisation : la bannière et la vitrine de badges
-// équipées dans Profil se répercutent partout (Dashboard, Duel, Résultat).
-import { createContext, useContext, useState, type ReactNode } from "react";
+// Shared profile state. Identity, rank and stats come from the chain (DarwinArena profile of the
+// connected wallet); cosmetics (banner, badge showcase) are local and persisted in the browser.
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useOnChainProfile, useWallet, toPlayer } from "./chain/hooks";
+import type { OnChainProfile } from "./chain/arena";
 import { ME } from "./mock";
 import type { Player } from "./types";
 
+interface Cosmetics {
+  bannerId: string;
+  showcase: (string | null)[];
+}
+
 interface ProfileCtx {
   me: Player;
+  /** On-chain profile of the connected wallet (null when disconnected). */
+  profile: OnChainProfile | null;
+  address?: `0x${string}`;
   setBanner: (id: string) => void;
   setShowcaseSlot: (slot: number, badgeId: string) => void;
 }
 
 const Ctx = createContext<ProfileCtx | null>(null);
+const COSMETICS_KEY = "darwin-arena:cosmetics";
 
 export function ProfileProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<Player>(ME);
-  const setBanner = (bannerId: string) => setMe((p) => ({ ...p, bannerId }));
+  const { address } = useWallet();
+  const { data: profile } = useOnChainProfile(address);
+  const [cosmetics, setCosmetics] = useState<Cosmetics>({ bannerId: ME.bannerId, showcase: ME.showcase });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(COSMETICS_KEY);
+      if (raw) setCosmetics(JSON.parse(raw));
+    } catch {}
+  }, []);
+  useEffect(() => {
+    localStorage.setItem(COSMETICS_KEY, JSON.stringify(cosmetics));
+  }, [cosmetics]);
+
+  const me = useMemo<Player>(() => {
+    if (!address) return { ...ME, name: "Guest", ...cosmetics };
+    const p = toPlayer(address, profile);
+    return { ...p, id: "me", bannerId: cosmetics.bannerId, showcase: cosmetics.showcase };
+  }, [address, profile, cosmetics]);
+
+  const setBanner = (bannerId: string) => setCosmetics((c) => ({ ...c, bannerId }));
   const setShowcaseSlot = (slot: number, badgeId: string) =>
-    setMe((p) => {
-      const showcase = p.showcase.map((id) => (id === badgeId ? null : id)); // pas de doublon
+    setCosmetics((c) => {
+      const showcase = c.showcase.map((id) => (id === badgeId ? null : id)); // no duplicates
       showcase[slot] = badgeId;
-      return { ...p, showcase };
+      return { ...c, showcase };
     });
-  return <Ctx.Provider value={{ me, setBanner, setShowcaseSlot }}>{children}</Ctx.Provider>;
+
+  return (
+    <Ctx.Provider value={{ me, profile: profile ?? null, address, setBanner, setShowcaseSlot }}>{children}</Ctx.Provider>
+  );
 }
 
 export function useProfile() {
