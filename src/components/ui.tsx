@@ -139,3 +139,5 @@ export function StatTile({
 }
 
 export const pct = (n: number) => (Math.abs(n) < 0.05 ? "0.0%" : `${n > 0 ? "+" : ""}${n.toFixed(1)}%`);
+/** Precise percentage for scores: 5-minute duels are often decided by hundredths of a percent. */
+export const pctFine = (n: number) => (Number.isNaN(n) ? "??" : `${n > 0 ? "+" : ""}${n.toFixed(Math.abs(n) < 1 ? 3 : 2)}%`);

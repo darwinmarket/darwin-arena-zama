@@ -1,0 +1,232 @@
+"use client";
+
+// React hooks over the arena: wallet, confidential balance, profiles, live match state, prices.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+import type { Hex } from "viem";
+import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
+import { ARENA_ASSETS } from "../assets";
+import { rankFromPoints } from "../rank";
+import type { Player } from "../types";
+import * as arena from "./arena";
+import { ASSET_ORDER, CHAIN, MatchStatus, PRICE_DECIMALS, USDC_DECIMALS } from "./config";
+import { hasSession, userDecrypt } from "./fhe";
+import { ADDRESSES } from "./config";
+
+// ---------------------------------------------------------------- wallet
+
+export function useWallet() {
+  const { address, isConnected, chainId } = useAccount();
+  const { connectAsync, connectors, isPending } = useConnect();
+  const { disconnect } = useDisconnect();
+  const { switchChainAsync } = useSwitchChain();
+  const wrongChain = isConnected && chainId !== CHAIN.id;
+  const connect = useCallback(async () => {
+    const connector = connectors[0];
+    if (!connector) throw new Error("No browser wallet found. Install MetaMask or Rabby.");
+    await connectAsync({ connector, chainId: CHAIN.id });
+  }, [connectAsync, connectors]);
+  const switchChain = useCallback(() => switchChainAsync({ chainId: CHAIN.id }), [switchChainAsync]);
+  return { address: address as Hex | undefined, isConnected, wrongChain, connect, disconnect, switchChain, connecting: isPending };
+}
+
+/** Decrypts handles owned by the connected wallet (one EIP-712 signature per day). */
+export function useDecrypt() {
+  const { address } = useAccount();
+  return useCallback(
+    async (items: { handle: string; contract: string }[]) => {
+      if (!address) throw new Error("connect a wallet first");
+      return userDecrypt(address, arena.signDecryptSession, items);
+    },
+    [address],
+  );
+}
+
+// ---------------------------------------------------------------- confidential balance
+
+/**
+ * cUSDC balance: the handle is public, the amount is not. It is decrypted in the browser once
+ * the player has signed a decryption session (`reveal`); afterwards it refreshes on its own.
+ */
+export function useCusdcBalance() {
+  const { address } = useAccount();
+  const decrypt = useDecrypt();
+  const [revealed, setRevealed] = useState(false);
+  const handle = useQuery({
+    queryKey: ["cusdc-handle", address],
+    queryFn: () => arena.balanceHandle(address!),
+    enabled: !!address,
+    refetchInterval: 6000,
+  });
+  useEffect(() => {
+    if (address && hasSession(address)) setRevealed(true);
+  }, [address]);
+  const value = useQuery({
+    queryKey: ["cusdc-value", handle.data],
+    queryFn: async () => {
+      const [v] = await decrypt([{ handle: handle.data!, contract: ADDRESSES.StakeToken }]);
+      return Number(v) / 10 ** USDC_DECIMALS;
+    },
+    enabled: !!handle.data && revealed,
+    staleTime: Infinity,
+    retry: 1,
+  });
+  return {
+    value: value.data,
+    loading: value.isFetching,
+    revealed,
+    reveal: () => setRevealed(true),
+    error: value.error as Error | null,
+  };
+}
+
+export function useOperatorApproved() {
+  const { address } = useAccount();
+  return useQuery({
+    queryKey: ["operator", address],
+    queryFn: () => arena.isOperator(address!),
+    enabled: !!address,
+  });
+}
+
+// ---------------------------------------------------------------- profiles
+
+const BANNER_COLORS = ["grey", "teal", "red", "purple"] as const;
+
+export const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+/** On-chain profile shaped as the front's Player (banner and showcase are cosmetic). */
+export function toPlayer(address: string, profile?: arena.OnChainProfile | null): Player {
+  const points = Number(profile?.points ?? 0);
+  const rank = rankFromPoints(points);
+  const color = BANNER_COLORS[parseInt(address.slice(-2), 16) % 4];
+  return {
+    id: address,
+    name: profile?.name || shortAddress(address),
+    avatar: "",
+    rank,
+    bannerId: `${rank.tier}-${color}`,
+    showcase: [null, null, null, null],
+  };
+}
+
+export function useOnChainProfile(address?: string) {
+  return useQuery({
+    queryKey: ["profile", address],
+    queryFn: () => arena.getProfile(address as Hex),
+    enabled: !!address && address !== "0x0000000000000000000000000000000000000000",
+    refetchInterval: 15_000,
+  });
+}
+
+// ---------------------------------------------------------------- matches
+
+export function useMatch(id: bigint | null, interval = 3000) {
+  return useQuery({
+    queryKey: ["match", id?.toString()],
+    queryFn: () => arena.getMatch(id!),
+    enabled: id !== null && id > 0n,
+    refetchInterval: interval,
+  });
+}
+
+/** The player's latest match if it is still in progress (to resume after a reload). */
+export function useActiveMatchId() {
+  const { address } = useAccount();
+  return useQuery({
+    queryKey: ["active-match", address],
+    queryFn: async () => {
+      const history = await arena.historyOf(address!);
+      const last = history.at(-1);
+      if (!last) return null;
+      const m = await arena.getMatch(last);
+      const s = Number(m.status);
+      return s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live || s === MatchStatus.Settled
+        ? last
+        : null;
+    },
+    enabled: !!address,
+    staleTime: 0,
+  });
+}
+
+export function useHistory(address?: string) {
+  return useQuery({
+    queryKey: ["history", address],
+    queryFn: async () => {
+      const ids = await arena.historyOf(address as Hex);
+      const recent = [...ids].reverse().slice(0, 12);
+      return Promise.all(recent.map(async (id) => ({ id, match: await arena.getMatch(id) })));
+    },
+    enabled: !!address,
+    refetchInterval: 20_000,
+  });
+}
+
+export function useArenaTiming() {
+  return useQuery({
+    queryKey: ["timing"],
+    queryFn: async () => {
+      const [offsets, freeze, grace] = await Promise.all([arena.mutationOffsets(), arena.freezeSeconds(), arena.settleGrace()]);
+      return { offsets: offsets.map(Number), freeze: Number(freeze), grace: Number(grace) };
+    },
+    staleTime: Infinity,
+  });
+}
+
+export function useInvalidate() {
+  const qc = useQueryClient();
+  return useCallback(() => qc.invalidateQueries(), [qc]);
+}
+
+// ---------------------------------------------------------------- prices
+
+const BINANCE = ARENA_ASSETS.map((a) => a.binance);
+
+/**
+ * Live prices for the chart (same public source as the keeper), with the on-chain oracle as
+ * fallback. On-chain scoring only ever uses oracle rounds.
+ */
+export function useLivePrices(interval = 4000) {
+  return useQuery({
+    queryKey: ["live-prices"],
+    queryFn: async (): Promise<Record<string, number>> => {
+      try {
+        const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(BINANCE))}`;
+        const rows = (await (await fetch(url)).json()) as { symbol: string; price: string }[];
+        const by = new Map(rows.map((r) => [r.symbol, Number(r.price)]));
+        return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, by.get(BINANCE[i]) ?? NaN]));
+      } catch {
+        const [, , prices] = await arena.latestRound();
+        return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, Number(prices[i]) / 10 ** PRICE_DECIMALS]));
+      }
+    },
+    refetchInterval: interval,
+  });
+}
+
+/** Oracle round prices as floats, keyed by symbol. */
+export function useRoundPrices(roundId?: bigint) {
+  return useQuery({
+    queryKey: ["round", roundId?.toString()],
+    queryFn: async () => {
+      const [ts, prices] = await arena.getRound(roundId!);
+      return {
+        timestamp: Number(ts),
+        prices: Object.fromEntries(ASSET_ORDER.map((s, i) => [s, Number(prices[i]) / 10 ** PRICE_DECIMALS])) as Record<string, number>,
+      };
+    },
+    enabled: roundId !== undefined,
+    staleTime: Infinity,
+  });
+}
+
+/** Wall clock in seconds, ticking. Sepolia block timestamps track wall time closely. */
+export function useNow(tickMs = 1000) {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), tickMs);
+    return () => clearInterval(t);
+  }, [tickMs]);
+  return now;
+}
