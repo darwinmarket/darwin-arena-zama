@@ -45,6 +45,7 @@ export const lastFaucetClaim = (holder: Hex) =>
 export const getRound = (roundId: bigint) =>
   readContract(wagmiConfig, { ...oracle, functionName: "getRound", args: [roundId] });
 export const latestRound = () => readContract(wagmiConfig, { ...oracle, functionName: "latest" });
+export const roundSource = (roundId: bigint) => readContract(wagmiConfig, { ...oracle, functionName: "roundSource", args: [roundId] });
 
 // ---------------------------------------------------------------- errors
 
