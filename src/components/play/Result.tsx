@@ -8,7 +8,16 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel, pct, pctFine } from "@/components/ui";
-import { finalize as finalizeTx, settle as settleTx, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import {
+  HAS_MINTER,
+  finalize as finalizeTx,
+  friendlyError,
+  isBasketMinted,
+  mintBasket,
+  settle as settleTx,
+  weightHandles,
+  type OnChainMatch,
+} from "@/lib/chain/arena";
 import { ADDRESSES, MatchStatus, OUTCOME, addressUrl, scorePercent } from "@/lib/chain/config";
 import { toPlayer, useArenaTiming, useDecrypt, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { ASSET_ORDER } from "@/lib/chain/config";
@@ -135,6 +144,7 @@ export function Result({
       <div className="grid gap-5 md:grid-cols-2">
         <Panel title="Actions">
           <div className="grid grid-cols-2 gap-3">
+            {won && !match.forfeit && HAS_MINTER && <MintBasket matchId={matchId} />}
             <Verify matchId={matchId} />
             <Action label="Share on X" onClick={() => shareOnX(won, outcome.myScore)} />
             <Action label="Rematch" onClick={onRematch} />
@@ -170,6 +180,43 @@ export function Result({
         </Panel>
       </div>
     </div>
+  );
+}
+
+/**
+ * "Mint this basket": the winner receives the six Zama confidential tokens in the proportions of
+ * their final basket. Amounts are computed with FHE from the encrypted weights: minting reveals
+ * nothing about the basket.
+ */
+function MintBasket({ matchId }: { matchId: bigint }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | string>("idle");
+  useEffect(() => {
+    isBasketMinted(matchId).then((m) => m && setState("done")).catch(() => {});
+  }, [matchId]);
+  const run = async () => {
+    setState("busy");
+    try {
+      await mintBasket(matchId);
+      setState("done");
+    } catch (e) {
+      setState(friendlyError(e));
+    }
+  };
+  return (
+    <button
+      onClick={run}
+      disabled={state === "busy" || state === "done"}
+      className="col-span-2 rounded-2xl bg-amber-500 py-3 font-black uppercase text-black disabled:opacity-60"
+      title="Receive cWETH, cWBTC, cZAMA, cXAUt, cPENDLE and ctGBP in your basket's proportions, as encrypted transfers"
+    >
+      {state === "idle"
+        ? "Mint this basket (confidential tokens)"
+        : state === "busy"
+          ? "Minting with encrypted amounts…"
+          : state === "done"
+            ? "Basket minted to your wallet"
+            : state}
+    </button>
   );
 }
 
