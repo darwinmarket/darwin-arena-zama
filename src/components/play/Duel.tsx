@@ -170,7 +170,7 @@ export function Duel({
       if (!Number.isFinite(r)) return acc;
       return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
     }, 0);
-  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen]);
   const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
 
   // % move of every asset since the duel started (public market data)
@@ -182,7 +182,7 @@ export function Duel({
         return [s, (price / base(startMarket, start.prices, s) - 1) * 100];
       }),
     );
-  }, [live, start, checkpoint, frozen, startMarket, checkpointMarket]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, start, checkpoint, frozen, startMarket, checkpointMarket]);
 
   // ---------------------------------------------------------------- leader beacon (public)
   const [lead, setLead] = useState<Lead>(null);
