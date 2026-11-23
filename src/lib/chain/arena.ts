@@ -46,6 +46,27 @@ export const getRound = (roundId: bigint) =>
   readContract(wagmiConfig, { ...oracle, functionName: "getRound", args: [roundId] });
 export const latestRound = () => readContract(wagmiConfig, { ...oracle, functionName: "latest" });
 
+// ---------------------------------------------------------------- errors
+
+const FRIENDLY: Record<string, string> = {
+  FaucetCooldown: "Faucet: one claim per hour per wallet",
+  AlreadyWaiting: "You are already waiting at this table",
+  DraftClosed: "The draft is over",
+  MutationPending: "A mutation is resolving on chain, try again in a few seconds",
+  NoRebalanceLeft: "No rebalance left",
+  DuelOver: "The duel is over",
+  "User rejected": "Transaction rejected in the wallet",
+  "insufficient funds": "Not enough Sepolia ETH for gas",
+};
+
+/** Short, human error message from a viem / wallet error. */
+export function friendlyError(e: unknown): string {
+  const err = e as { shortMessage?: string; message?: string };
+  const text = `${err.message ?? ""} ${err.shortMessage ?? ""}`;
+  for (const [needle, msg] of Object.entries(FRIENDLY)) if (text.includes(needle)) return msg;
+  return err.shortMessage ?? err.message ?? String(e);
+}
+
 // ---------------------------------------------------------------- writes
 
 /** Per-transaction gas cap on Sepolia (EIP-7825). */
