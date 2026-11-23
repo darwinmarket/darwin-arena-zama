@@ -2,7 +2,7 @@
 
 Local:   NEXT_PUBLIC_CHAIN=localhost dev server on :3041 + hardhat node + keeper/bot
          python e2e/ui_round.py --fast
-Sepolia: e2e/signer-proxy.mjs on :8547 + keeper/bot running
+Sepolia: e2e/signer-proxy.mjs on :8547 (+ keeper/bot, or --practice with nothing running)
          python e2e/ui_round.py --sepolia
 Screenshots go to e2e/screens/.
 """
@@ -14,6 +14,7 @@ RPC = "http://127.0.0.1:8547" if SEPOLIA else "http://127.0.0.1:8545"
 URL = "https://darwin-arena-zama.vercel.app/play" if SEPOLIA else "http://localhost:3041/play"
 CHAIN_HEX = "0xaa36a7" if SEPOLIA else "0x7a69"
 FAST = "--fast" in sys.argv and not SEPOLIA
+PRACTICE = "--practice" in sys.argv  # summon the in-browser practice bot instead of waiting for the ops bot
 
 def rpc(method, params):
     req = urllib.request.Request(RPC, data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode(), headers={"content-type": "application/json"})
@@ -74,6 +75,10 @@ with sync_playwright() as p:
     log("topbar:", page.locator("header").first.inner_text().replace("\n", " | "))
     fm = page.get_by_role("button", name="Find a match for 5 cUSDC")
     if fm.count(): fm.click()
+    if PRACTICE:
+        page.get_by_role("button", name="Play the practice bot").wait_for(timeout=180000)
+        log("practice bot offered")
+        page.get_by_role("button", name="Play the practice bot").click()
     page.get_by_text("Build your basket").wait_for(timeout=180000)
     log("draft reached")
     for sym in ["cWETH", "cZAMA", "cXAUt"]:
