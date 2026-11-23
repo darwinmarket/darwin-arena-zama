@@ -21,6 +21,7 @@ import {
   useArenaTiming,
   useDecrypt,
   useLivePrices,
+  useMarketAt,
   useNow,
   useOnChainProfile,
   useOracleStatus,
@@ -85,6 +86,12 @@ export function Duel({
   const { data: start } = useRoundPrices(match.startRoundId);
   const { data: checkpoint } = useRoundPrices(match.lastRoundId);
   const { data: oracleStatus } = useOracleStatus();
+  // market prices at the checkpoint and at the start: the live part of the score and the per-asset
+  // moves are measured market-to-market (no jump when oracle and market prices differ slightly)
+  const { data: checkpointMarket } = useMarketAt(checkpoint?.timestamp);
+  const { data: startMarket } = useMarketAt(start?.timestamp);
+  const base = (at: Record<string, number> | undefined, oracle: Record<string, number>, s: string) =>
+    at && Number.isFinite(at[s]) && at[s] > 0 ? at[s] : oracle[s];
 
   const side = match.players[0] === address ? 0 : 1;
   const rivalAddress = match.players[1 - side];
@@ -162,10 +169,11 @@ export function Duel({
     if (!live || !checkpoint) return 0;
     return ASSET_ORDER.reduce((acc, s, i) => {
       if (s === frozen) return acc;
-      const r = live[s] / checkpoint.prices[s] - 1;
+      const r = live[s] / base(checkpointMarket, checkpoint.prices, s) - 1;
+      if (!Number.isFinite(r)) return acc;
       return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
     }, 0);
-  }, [live, checkpoint, myWeights, match.multipliers, frozen]);
+  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen]);
   const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
 
   // % move of every asset since the duel started (public market data)
@@ -173,11 +181,11 @@ export function Duel({
     if (!live || !start) return {};
     return Object.fromEntries(
       ASSET_ORDER.map((s) => {
-        const price = s === frozen && checkpoint ? checkpoint.prices[s] : live[s];
-        return [s, (price / start.prices[s] - 1) * 100];
+        const price = s === frozen && checkpoint ? base(checkpointMarket, checkpoint.prices, s) : live[s];
+        return [s, (price / base(startMarket, start.prices, s) - 1) * 100];
       }),
     );
-  }, [live, start, checkpoint, frozen]);
+  }, [live, start, checkpoint, frozen, startMarket, checkpointMarket]);
 
   // ---------------------------------------------------------------- leader beacon (public)
   const [lead, setLead] = useState<Lead>(null);

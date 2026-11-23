@@ -205,6 +205,30 @@ export function useLivePrices(interval = 4000) {
   });
 }
 
+/**
+ * Market prices at a past second (Binance 1 s candles, open price), keyed by symbol. Used to
+ * anchor the live score: the move since an oracle checkpoint is measured market-to-market, so
+ * the chart does not jump when the oracle's price and the market's differ slightly.
+ */
+export function useMarketAt(ts?: number) {
+  return useQuery({
+    queryKey: ["market-at", ts],
+    queryFn: async (): Promise<Record<string, number>> => {
+      const rows = await Promise.all(
+        BINANCE.map((sym) =>
+          fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=1s&startTime=${ts! * 1000}&limit=1`)
+            .then((r) => r.json() as Promise<[number, string][]>)
+            .then((k) => Number(k[0]?.[1]))
+            .catch(() => NaN),
+        ),
+      );
+      return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, rows[i]]));
+    },
+    enabled: ts !== undefined && ts > 0,
+    staleTime: Infinity,
+  });
+}
+
 /** Oracle round prices as floats, keyed by symbol. */
 export function useRoundPrices(roundId?: bigint) {
   return useQuery({
