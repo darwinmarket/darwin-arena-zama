@@ -116,8 +116,11 @@ export function Duel({
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
   // A rebalance must land before the next mutation's scheduled time (the contract rejects it while
   // a due mutation is unapplied); leave room for encryption + a Sepolia block or two.
-  const REBALANCE_GUARD = 30;
-  const pendingMutation = applied < 3 && now >= startAt + offsets[applied] - REBALANCE_GUARD;
+  const REBALANCE_GUARD = 18;
+  const nextMutationAt = applied < 3 ? startAt + offsets[applied] : Infinity;
+  const pendingMutation = applied < 3 && now >= nextMutationAt - REBALANCE_GUARD;
+  const mutationResolving = applied < 3 && now >= nextMutationAt;
+  const windowLeft = applied < 3 ? Math.max(0, nextMutationAt - REBALANCE_GUARD - now) : left;
 
   // ---------------------------------------------------------------- my basket (decrypted)
   const [myWeights, setMyWeights] = useState<number[]>(() => toWeights(basket));
@@ -205,9 +208,11 @@ export function Duel({
     if (myRebalances) items.push({ t: elapsed, text: `You rebalanced (${myRebalances}/${MAX_REBALANCES}), new weights encrypted`, tone: "me" });
     if (rivalRebalances) items.push({ t: elapsed, text: `${rival.name} rebalanced ${rivalRebalances}x: you cannot see what changed`, tone: "info" });
     if (lead) items.push({ t: mutations[applied - 1]?.at ?? 0, text: lead === "me" ? "Beacon: you lead" : lead === "rival" ? `Beacon: ${rival.name} leads` : "Beacon: dead even", tone: "info" });
+    if (mutationResolving && left > 0)
+      items.push({ t: offsets[applied], text: `Mutation ${applied + 1}/3 is due: decrypting it on chain…`, tone: "mutation" });
     if (left === 0) items.push({ t: duration, text: "Bell! Encrypted comparison and payout on chain…", tone: "info" });
     return items.sort((a, b) => b.t - a.t);
-  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied]);
+  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving, offsets]);
 
   // Mutation toast when a new one lands on chain
   const [toast, setToast] = useState<Mutation | null>(null);
@@ -233,19 +238,34 @@ export function Duel({
   // ---------------------------------------------------------------- rebalance
   const [editing, setEditing] = useState(false);
   const [rebalancing, setRebalancing] = useState<string | null>(null);
-  const canRebalance = myRebalances < MAX_REBALANCES && left > 0 && !pendingMutation && !rebalancing;
-  const confirmRebalance = async (legs: BasketLeg[]) => {
+  const [rebalanceError, setRebalanceError] = useState<string | null>(null);
+  // A rebalance prepared while a mutation resolves is queued and sent as soon as it lands.
+  const [queued, setQueued] = useState<BasketLeg[] | null>(null);
+  const canEdit = myRebalances < MAX_REBALANCES && left > 0 && !rebalancing && !queued;
+  const sendRebalance = async (legs: BasketLeg[]) => {
     if (!address) return;
-    setEditing(false);
-    setRebalancing("Encrypting + submitting your new basket…");
+    setRebalanceError(null);
+    setRebalancing("Encrypting… confirm in your wallet");
     try {
       await rebalanceTx(matchId, address, toWeights(legs));
     } catch (e) {
-      alert(friendlyError(e));
+      setRebalanceError(friendlyError(e));
     } finally {
       setRebalancing(null);
     }
   };
+  const confirmRebalance = (legs: BasketLeg[]) => {
+    setEditing(false);
+    if (pendingMutation) setQueued(legs);
+    else void sendRebalance(legs);
+  };
+  useEffect(() => {
+    if (!queued || pendingMutation || rebalancing) return;
+    if (left === 0) return setQueued(null);
+    const legs = queued;
+    setQueued(null);
+    void sendRebalance(legs);
+  }, [queued, pendingMutation, rebalancing, left]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-5">
@@ -314,16 +334,21 @@ export function Duel({
           }
         >
           <p className="mb-4 text-sm text-white/55">
-            {pendingMutation
-              ? "A mutation is about to fire or resolving on chain: rebalances unlock right after it."
-              : `Shift your weights once the market turns. ${MAX_REBALANCES - myRebalances} left. Your rival only sees that you moved, never what.`}
+            {queued
+              ? `Queued: your new basket is sent the moment mutation ${applied + 1} lands.`
+              : myRebalances >= MAX_REBALANCES
+                ? "No rebalance left: ride it out."
+                : pendingMutation
+                  ? "A mutation is resolving on chain. Prepare your rebalance now: it is sent as soon as it lands."
+                  : `${MAX_REBALANCES - myRebalances} left. Window open for ${fmtClock(windowLeft)}. Your rival only sees that you moved, never what.`}
           </p>
+          {rebalanceError && <p className="mb-3 text-sm text-[#ff3b5c]">{rebalanceError}</p>}
           <button
-            disabled={!canRebalance}
+            disabled={!canEdit}
             onClick={() => setEditing(true)}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] py-3.5 font-display text-lg font-bold uppercase tracking-wider text-[#1a0c02] shadow-[0_10px_30px_-10px_#ffc861] transition hover:brightness-110 disabled:from-white/10 disabled:to-white/10 disabled:text-white/40 disabled:shadow-none"
           >
-            <GiScales className="h-5 w-5" /> {rebalancing ?? "Rebalance"}
+            <GiScales className="h-5 w-5" /> {rebalancing ?? (queued ? "Queued…" : pendingMutation ? "Prepare a rebalance" : "Rebalance")}
           </button>
         </Panel>
 
