@@ -1,0 +1,6 @@
+# Only the Next.js front is deployed: keep the Hardhat workspace, ops scripts and e2e suite out of the upload.
+# Anchored to the root so src/ paths with the same names stay in.
+/contracts/
+/ops/
+/e2e/
+/*.md
