@@ -87,7 +87,8 @@ with sync_playwright() as p:
     deadline = time.time() + 900
     shot = 4
     while time.time() < deadline:
-        if page.get_by_text("SURVIVED").count() or page.get_by_text("EXTINCT").count() or page.get_by_text("DRAW", exact=True).count() or page.get_by_text("VOID", exact=True).count():
+        # the verdict headline (exact text), not the share card's "Survived vs ..." line
+        if any(page.get_by_text(v, exact=True).count() for v in ("SURVIVED", "EXTINCT", "DRAW", "VOID")):
             break
         if FAST:
             rpc("evm_increaseTime", [10]); rpc("evm_mine", [])
