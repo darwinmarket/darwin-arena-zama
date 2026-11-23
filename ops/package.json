@@ -15,7 +15,8 @@
     "fund-minter": "tsx src/fund-minter.ts",
     "battery": "tsx src/battery.ts",
     "rename-players": "tsx src/rename-players.ts",
-    "push-pyth": "tsx src/push-pyth.ts"
+    "push-pyth": "tsx src/push-pyth.ts",
+    "sweep": "tsx src/sweep.ts"
   },
   "dependencies": {
     "@fhevm/mock-utils": "0.4.2",
