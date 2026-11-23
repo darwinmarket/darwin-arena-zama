@@ -364,6 +364,49 @@ const plan = waves(WAVES);
   log("battery", `w0 #${r} cancel: ${after === before ? "PASS" : "FAIL"}`);
 }
 
+// Extra: join race. A waits at a table, B and C join at the same instant: exactly one fills A's
+// match, the other must transparently open a new match (no revert), which it then withdraws.
+// Nobody drafts in A's match: draw by timeout, every stake refunded.
+if (players.length >= 3) {
+  const [A, B, C] = players.slice(-3);
+  const t0 = Date.now();
+  const before = await Promise.all([A, B, C].map(settledBalance));
+  const res: Result = { wave: 0, scenario: "join race: two players join the same waiting match", table: 0, ok: false };
+  try {
+    const id = await withTableLock(0, async () => {
+      const ra = await send(A.arena, "joinTable", 0);
+      const opened = eventId(A.arena, ra, "MatchCreated")!;
+      const [rb, rc] = await Promise.all([send(B.arena, "joinTable", 0), send(C.arena, "joinTable", 0)]);
+      const joined = [eventId(B.arena, rb, "MatchJoined"), eventId(C.arena, rc, "MatchJoined")];
+      const created = [eventId(B.arena, rb, "MatchCreated"), eventId(C.arena, rc, "MatchCreated")];
+      const winners = joined.filter((x) => x === opened).length;
+      const loser = created[0] !== undefined ? B : C;
+      const loserMatch = created[0] ?? created[1];
+      if (winners !== 1 || loserMatch === undefined) throw new Error(`race: ${winners} joins, created ${created.join(",")}`);
+      await send(loser.arena, "cancel", loserMatch);
+      return opened;
+    });
+    res.id = id.toString();
+    for (;;) {
+      const m = await A.arena.getMatch(id);
+      if (Number(m.status) === Status.Finalized) {
+        res.outcome = OUTCOMES[Number(m.outcome)];
+        break;
+      }
+      if (Date.now() - t0 > 15 * 60_000) throw new Error("timeout");
+      await sleep(6000);
+    }
+    const after = await Promise.all([A, B, C].map(settledBalance));
+    res.ok = res.outcome === "DRAW" && after.every((v, i) => v === before[i]);
+    if (!res.ok) res.error = `balances ${before.map(String)} -> ${after.map(String)}`;
+  } catch (e) {
+    res.error = ((e as Error).message ?? "").slice(0, 200);
+  }
+  res.seconds = Math.round((Date.now() - t0) / 1000);
+  results.push(res);
+  log("battery", `w0 #${res.id ?? "?"} join race: ${res.ok ? "PASS" : "FAIL"} ${res.error ?? ""}`);
+}
+
 for (let w = 0; w < plan.length; w++) {
   // as many duels as there are free pairs (the unfunded scenario only needs one funded player)
   const wave = plan[w].slice(0, Math.floor(PLAYERS / 2));
