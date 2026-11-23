@@ -1,36 +1,224 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Darwin Arena on Zama: confidential 1v1 basket duels
 
-## Getting Started
+> Only the fittest basket survives.
 
-First, run the development server:
+Darwin Arena is the game version of [Darwin](https://app.darwin.market) crypto baskets: two players
+stake confidential USDC, each drafts a hidden basket of the **confidential tokens of the Zama
+ecosystem** (cWETH, cWBTC, cZAMA, cXAUt, cPENDLE, ctGBP), and the basket that performs best over a
+5-minute duel takes the pot. Random mutations (DOUBLE, FREEZE, SWAP) shake the duel, and each
+player can rebalance twice.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+Built on the **Zama Protocol (FHEVM)** for the Zama Developer Program, Season 5: Confidential Gaming.
+Everything that would break the game if it were public is encrypted: baskets, rebalances, scores,
+upcoming mutations, stakes and balances.
+
+- **Play**: https://darwin-arena-zama.vercel.app (Sepolia)
+- **Network**: Ethereum Sepolia (Zama Protocol testnet)
+- **Stakes**: Zama's own `cUSDCMock` (ERC-7984), resolved and validated through Zama's Wrappers Registry
+- **Front**: Next.js 15 + wagmi/viem + Zama relayer SDK
+- **Contracts**: Solidity 0.8.27, `@fhevm/solidity` 0.11, OpenZeppelin confidential contracts 0.5
+
+## Deployed contracts (Sepolia)
+
+| Contract | Address | |
+| --- | --- | --- |
+| `DarwinArena` | [`0x756d82c363a1995fEC2C7Ace08800647e690DAf3`](https://sepolia.etherscan.io/address/0x756d82c363a1995fEC2C7Ace08800647e690DAf3) | the game |
+| `ArenaPriceOracle` | [`0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765`](https://sepolia.etherscan.io/address/0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765) | round-based price feed |
+| `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
+| Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
+| Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
+
+Sources are verified on [Sourcify](https://sourcify.dev) (`npm run verify:sourcify` in `contracts/`).
+
+## The basket universe: Zama confidential tokens
+
+Every asset is an ERC-7984 confidential wrapper listed in Zama's Wrappers Registry and has a Pyth
+reference feed. Addresses are checked on chain by `ops: npm run verify-assets` (all checks pass).
+
+| Asset | On Sepolia | Mainnet confidential token | Pyth feed |
+| --- | --- | --- | --- |
+| cWETH | Zama `cWETHMock` [`0x4620…3158`](https://sepolia.etherscan.io/address/0x46208622DA27d91db4f0393733C8BA082ed83158) | `0xda93…4893` | ETH/USD |
+| cWBTC | **mirror** [`0x5A3a…C09d`](https://sepolia.etherscan.io/address/0x5A3a7d3cFea35246BF8961134F80027DE1B4C09d) | `0xd86a…6B1d` | WBTC/USD |
+| cZAMA | Zama `cZAMAMock` [`0xf2D6…fbFB`](https://sepolia.etherscan.io/address/0xf2D628d2598aF4eAF94CB76a437Ff86CA78FfbFB) | `0x80CB…8071` | ZAMA/USD |
+| cXAUt | Zama `cXAUtMock` [`0xe4Fc…60C7`](https://sepolia.etherscan.io/address/0xe4FcF848739845BC81Dee1d5352cf3844F0a60C7) | `0x73cc…EEf1` | XAUT/USD |
+| cPENDLE | **mirror** [`0x5461…dd9d`](https://sepolia.etherscan.io/address/0x5461781d4b3CdfB1A73F6a34bE963DD85F88dd9d) | `0x8900…B3df` | PENDLE/USD |
+| ctGBP | Zama `ctGBPMock` [`0xfCE5…F7CC`](https://sepolia.etherscan.io/address/0xfCE5c7069c5525eF6c8C2b2E35A745bA20a2F7CC) | `0xa873…EDD9` | GBP/USD |
+
+**Mirrors**: cWBTC and cPENDLE only exist in Zama's *mainnet* registry
+(`0xeb5015fF021DB115aCe010f23F55C2591059bBA0`). We deploy faithful Sepolia equivalents built exactly
+like Zama's Sepolia mocks: an underlying with the mainnet name, symbol and decimals (WBTC 8 decimals,
+PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin `ERC7984ERC20Wrapper`
+(6 decimals, `rate()` 100 and 1e12, matching mainnet). The other four are Zama's own contracts.
+
+## How to play (judges)
+
+1. Open https://darwin-arena-zama.vercel.app, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
+2. Click **+100 cUSDC**: the faucet mints USDCMock and wraps it into Zama's cUSDCMock for you. Click
+   the locked balance to decrypt it locally (one EIP-712 signature per day).
+3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Find a match**. The first time, approve the arena
+   as ERC-7984 operator. If no human joins within a few seconds, the **Darwin bot** takes the seat.
+4. **Draft** (90 s): pick 3 to 5 tokens, weights in 5 % steps summing to 100 %, **Encrypt & lock**.
+5. **Duel** (5 min): your score is computed live; the rival's stays *Encrypted*. Mutations fire at
+   1:00, 2:30 and 4:00 (shown as `?` until then). Rebalance up to twice.
+6. **Result**: the pot was already paid by encrypted transfers at the bell; the outcome and scores
+   are publicly decrypted by the KMS and verified on chain, then ranks update.
+   **Verify on Etherscan** shows every step as events on the arena contract.
+
+The keeper and bot must be running for prices, mutations and the bot opponent (see *Operations*).
+Every lifecycle step after joining is permissionless: if the keeper is slow, the Result screen
+offers **Settle now** / **Finalize now**.
+
+## Confidentiality design
+
+*Would the game break if the state were public?* Yes, in four places, and each is encrypted:
+
+| What | Why it must be private | How (FHEVM) |
+| --- | --- | --- |
+| **Baskets** | A visible basket is copied or counter-picked; the draft becomes "who submits last". | Six `externalEuint8` weights per player with an input proof (`FHE.fromExternal`), stored as `euint32`, ACL: contract + owner only. Never decrypted for anyone else, not even after the duel. |
+| **Draft rules** | Rejecting an invalid basket would leak information about it. | Validity (sum = 20 units of 5 %, 3 to 5 non-zero legs) is computed on ciphertexts (`FHE.add`, `FHE.ne`, `FHE.eq`, `FHE.ge/le`, `FHE.and`) into an encrypted flag. An invalid basket loses at settlement; nobody learns it during the duel. |
+| **Rebalances** | Seeing the new weights reveals the strategy shift. | A rebalance is a fresh encrypted basket; validity checked in FHE; an invalid one is silently ignored with `FHE.select`. The rival only sees *that* a rebalance happened. A frozen asset's weight is pinned on ciphertexts. |
+| **Scores** | Live scores plus public prices let you solve for the rival's weights. | Encrypted accumulators `pos` / `neg` per player (`FHE.mul` encrypted weight x public return, `FHE.add`). Two unsigned accumulators avoid signed FHE arithmetic: `score = pos - neg`. Owner-decryptable only. |
+| **Who leads** | A coarse signal keeps the duel tense without leaking margins. | At each mutation, an encrypted comparison `posA + negB > posB + negA` produces a lead code (`FHE.gt`, `FHE.select`) made publicly decryptable: one of {A, B, tie}, three times per duel. |
+| **Mutations** | Known in advance, players would pre-load the doubled asset or dodge the frozen one. | Kind and asset drawn with the on-chain encrypted PRNG (`FHE.randEuint16` + `FHE.rem`) when the match fills, before any basket exists. Encrypted until their time, then `FHE.makePubliclyDecryptable` and applied with the KMS proof checked by `FHE.checkSignatures`. |
+| **Mutation effects** | Applying DOUBLE / SWAP in clear would reveal weights. | DOUBLE multiplies an encrypted weight by a public factor; SWAP exchanges the two players' encrypted weight handles for one asset; FREEZE zeroes one asset's return over its window. |
+| **Winner and payout** | Settlement must not wait on, or leak, intermediate values. | Winner chosen by encrypted comparison (`FHE.gt`) combined with the encrypted validity and funding flags; the pot is paid with encrypted amounts (`FHE.select`) via ERC-7984 `confidentialTransfer` *in the same transaction*. Money never waits for a decryption. |
+| **Stakes and balances** | Bankrolls and winnings are private information. | Stakes in Zama's cUSDCMock (ERC-7984): balances and transfers are `euint64`. ERC-7984 moves 0 instead of reverting on insufficient balance, so the arena keeps the encrypted transferred amount and an encrypted `funded` flag: an unfunded seat voids the match and refunds exactly what was paid, without revealing any balance. |
+
+What becomes public, and when:
+
+| Data | Visibility |
+| --- | --- |
+| Table (stake size) | Public: it is the matchmaking key |
+| Balances, stake transfers, payouts | Encrypted (ERC-7984), owner only |
+| Basket weights (draft and rebalances) | Owner only, forever |
+| Own score accumulators | Owner only |
+| Lead code (A / B / tie) | Public at each of the 3 mutations |
+| Mutation kind + asset | Encrypted until its scheduled time, then public with a KMS proof |
+| Final outcome + final scores | Public at `finalize`, verified with a KMS proof (needed for ranks) |
+
+A SWAP is a deliberate, symmetric information event: after a swap each player holds (and can
+decrypt) the rival's former weight for one asset. It is part of the mutation's design.
+
+## Fairness and verifiability
+
+- **Randomness**: mutations come from the FHEVM encrypted PRNG, drawn in the transaction that fills
+  the match, before any basket exists. Nobody (players, keeper, deployer) can read them early; when
+  they fire, the KMS decryption proof is verified on chain, so the applied mutation is provably the
+  committed one.
+- **Deterministic checkpoints**: a mutation checkpoint uses the last oracle round at or before its
+  scheduled time, settlement the last round at or before the bell. Calling `settle` late changes
+  nothing. A FREEZE that expires inside a segment splits it at `frozenUntil` exactly.
+- **Permissionless lifecycle**: `revealMutation`, `applyMutation`, `settle`, `finalize`,
+  `claimDraftTimeout` can be called by anyone. The keeper is a convenience.
+- **Trust assumption**: prices come from `ArenaPriceOracle`, pushed by the keeper from public market
+  data (Binance, CoinGecko fallback), each asset mapped to its Pyth feed id. Pyth Hermes now requires
+  an API key and Pyth's Sepolia feeds are stale, hence the keeper-fed oracle.
+
+## Game rules and scoring
+
+- Tables: 1, 5 or 20 cUSDC. Winner takes 2 x stake x 95 % (5 % to the treasury). Draw: refund.
+  Unfunded seat: void, refunds. Missing basket at the end of the draft: forfeit.
+- Basket: 3 to 5 assets, weights in 5 % steps (units of 5 %, 20 units = 100 %).
+- Score: for each segment between checkpoints, `sum(weight_units x multiplier x return_ppm)`,
+  return clamped to +/-20 % per segment; percent = score / 200 000. Checkpoints happen at
+  mutations, rebalances and settlement.
+- Mutations at 1:00, 2:30, 4:00: DOUBLE (asset weight x2 for both), FREEZE (asset return frozen
+  30 s), SWAP (players exchange their weight in an asset).
+- Rebalances: 2 per player, locked while a mutation is about to fire or resolving.
+- Ranks: +20 / -16 points, tiers Cell -> Darwinian (150 points per tier, 3 divisions).
+
+## Architecture
+
+```
+            browser (Next.js)                         Sepolia
+ ┌───────────────────────────────┐      ┌──────────────────────────────────────┐
+ │ relayer SDK: encrypt inputs,  │ tx   │ DarwinArena ── FHE ops (coprocessor)  │
+ │ user-decrypt own data,        ├─────►│   │  ├─ ERC-7984 cUSDCMock (Zama)     │
+ │ public-decrypt beacons        │      │   │  └─ ArenaPriceOracle              │
+ └───────────────────────────────┘      │ ArenaFaucet ─► USDCMock.mint + wrap  │
+            ▲  Zama relayer / KMS       └──────────────────────────────────────┘
+            │                                     ▲
+ ┌──────────┴────────────────────────┐            │ tx
+ │ ops/ keeper: prices, reveal/apply  ├────────────┘
+ │ mutations (KMS proofs), settle,    │
+ │ finalize. bot: an ordinary player  │
+ └────────────────────────────────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Path | Content |
+| --- | --- |
+| `contracts/contracts/DarwinArena.sol` | matchmaking, encrypted draft, scoring, mutations, settlement, profiles |
+| `contracts/contracts/ArenaPriceOracle.sol` | round-based price feed with `roundAtOrBefore` |
+| `contracts/contracts/ArenaFaucet.sol` | mint public underlying + wrap to the player |
+| `contracts/contracts/tokens/` | `ConfidentialTokenWrapper` (OZ ERC-7984 wrapper) and `MintableERC20Mock` |
+| `contracts/test/` | FHEVM-mock test suites + HCU budget |
+| `ops/src/` | keeper, bot, setup, e2e round, on-chain battery, registry verification |
+| `src/lib/chain/` | front adapter: config, FHE client, typed contract client, hooks |
+| `src/components/play/` | Lobby, Draft, Duel, Result (original design, wired to the chain) |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Running it
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Tests
 
-## Learn More
+```bash
+cd contracts && npm install && npx hardhat test     # 79 passing
+```
 
-To learn more about Next.js, take a look at the following resources:
+Suites: lobby, encrypted draft validity matrix and ACL isolation, homomorphic scoring, leader
+beacon, each mutation, rebalances (valid, invalid, frozen, limit, pending mutation), draft timeouts,
+cancellations, payouts and fees on every table, draws, invalid drafts, unfunded seats (void),
+`finalize` proofs (forged values rejected), ranks and streaks, faucet/wrapper behaviour.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+HCU budget (worst cases, limits 20M global / 5M depth per transaction):
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Transaction | Global HCU | Depth |
+| --- | --- | --- |
+| `joinTable` (fill + 3 encrypted mutation draws) | 4.29M | 0.60M |
+| `submitBasket` | 2.05M | 0.84M |
+| `applyMutation` (split checkpoint + beacon) | 9.18M | 1.37M |
+| `rebalance` (split checkpoint + validation) | 10.96M | 1.02M |
+| `settle` (split checkpoint + compare + 3 encrypted payouts) | 11.99M | 2.28M |
 
-## Deploy on Vercel
+### Local (FHEVM mock)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+cd contracts && npx hardhat node --network hardhat --no-deploy     # terminal 1
+cd contracts && npm run deploy:localhost && npx hardhat deploy --network localhost --tags Mirrors && npm run export
+cd ops && npm install && NETWORK=localhost npm run setup && NETWORK=localhost npm run keeper   # terminal 2
+NETWORK=localhost FAST=1 npm run e2e                                 # scripted round vs the bot
+NEXT_PUBLIC_CHAIN=localhost npm run dev -- -p 3041                   # front (repo root)
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+### Sepolia
+
+```bash
+cd contracts && KEEPER_ADDRESS=<keeper> npm run deploy:sepolia && npx hardhat deploy --network sepolia --tags Mirrors && npm run export
+cd ops && NETWORK=sepolia npm run setup          # gas for keeper + bot, oracle updater, bot bankroll
+NETWORK=sepolia npm run keeper                   # keeper + bot (ROLE=keeper or ROLE=bot to split)
+NETWORK=sepolia npm run verify-assets            # registry checks
+npm run dev -- -p 3041                           # front (defaults to Sepolia)
+```
+
+Keys are read from `~/.config/zama/{deployer,keeper,bot}.key` (or `DEPLOYER_KEY`, `KEEPER_KEY`,
+`BOT_KEY`); they are never committed. `RPC_URL` overrides the public RPC.
+
+## On-chain test battery
+
+`ops/src/battery.ts` runs waves of concurrent duels on Sepolia with fresh funded players
+(random baskets, rebalances, identical baskets, forfeits, nobody drafting, invalid baskets, an
+unfunded seat, a cancelled open match) and verifies each outcome and both players' **decrypted
+balances** against the expected payout. Results and fixes are in [FINDINGS.md](FINDINGS.md).
+
+## Limitations and next steps
+
+- **Mint the winning basket**: the "Minter" badge is designed for minting a confidential basket of
+  the six wrapped tokens with amounts derived from the *encrypted* weights (`FHE.mul` of an
+  encrypted weight by a public unit amount, paid by `confidentialTransfer` from a vault pre-funded
+  by wrapping the public-mint underlyings). It needs the arena to grant the vault ACL on the
+  winner's weights; not shipped yet.
+- **Oracle**: keeper-fed (trusted for prices). With a Hermes API key the keeper could post Pyth
+  updates instead.
+- **Stake size** is public (tables are the matchmaking key); balances and transfers stay encrypted.
+- **Unfunded seats** are detected at settlement (void + refunds). An early public check of the
+  encrypted `funded` flag would shorten griefing.
+- The keeper must run somewhere for prices, mutations and the bot opponent.
