@@ -112,7 +112,10 @@ export function Duel({
   const frozenAsset = Number(match.frozenAsset);
   const frozen = frozenAsset !== NO_ASSET && now < Number(match.frozenUntil) ? ASSET_ORDER[frozenAsset] : undefined;
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
-  const pendingMutation = applied < 3 && now >= startAt + offsets[applied];
+  // A rebalance must land before the next mutation's scheduled time (the contract rejects it while
+  // a due mutation is unapplied); leave room for encryption + a Sepolia block or two.
+  const REBALANCE_GUARD = 30;
+  const pendingMutation = applied < 3 && now >= startAt + offsets[applied] - REBALANCE_GUARD;
 
   // ---------------------------------------------------------------- my basket (decrypted)
   const [myWeights, setMyWeights] = useState<number[]>(() => toWeights(basket));
@@ -304,7 +307,7 @@ export function Duel({
         >
           <p className="mb-4 text-sm text-white/55">
             {pendingMutation
-              ? "A mutation is resolving on chain: rebalances unlock in a few seconds."
+              ? "A mutation is about to fire or resolving on chain: rebalances unlock right after it."
               : `Shift your weights once the market turns. ${MAX_REBALANCES - myRebalances} left. Your rival only sees that you moved, never what.`}
           </p>
           <button
