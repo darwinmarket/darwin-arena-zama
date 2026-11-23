@@ -2,13 +2,14 @@
 import { getAccount, getPublicClient, readContract, signTypedData, waitForTransactionReceipt, writeContract } from "@wagmi/core";
 import { estimateContractGas } from "viem/actions";
 import { parseEventLogs, type Abi, type Hex } from "viem";
-import { ArenaPriceOracleAbi, ConfidentialUSDCAbi, DarwinArenaAbi } from "./abis";
+import { ArenaFaucetAbi, ArenaPriceOracleAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
 import { ADDRESSES } from "./config";
 import { encryptBasket, publicDecrypt, type Eip712 } from "./fhe";
 import { wagmiConfig } from "./wagmi";
 
 const arena = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi } as const;
-const token = { address: ADDRESSES.ConfidentialUSDC, abi: ConfidentialUSDCAbi } as const;
+const token = { address: ADDRESSES.StakeToken, abi: ConfidentialTokenWrapperAbi } as const;
+const faucetContract = { address: ADDRESSES.ArenaFaucet, abi: ArenaFaucetAbi } as const;
 const oracle = { address: ADDRESSES.ArenaPriceOracle, abi: ArenaPriceOracleAbi } as const;
 
 export type OnChainMatch = Awaited<ReturnType<typeof getMatch>>;
@@ -40,7 +41,7 @@ export const balanceHandle = (holder: Hex) =>
 export const isOperator = (holder: Hex) =>
   readContract(wagmiConfig, { ...token, functionName: "isOperator", args: [holder, ADDRESSES.DarwinArena] });
 export const lastFaucetClaim = (holder: Hex) =>
-  readContract(wagmiConfig, { ...token, functionName: "lastClaim", args: [holder] });
+  readContract(wagmiConfig, { ...faucetContract, functionName: "lastClaim", args: [holder] });
 export const getRound = (roundId: bigint) =>
   readContract(wagmiConfig, { ...oracle, functionName: "getRound", args: [roundId] });
 export const latestRound = () => readContract(wagmiConfig, { ...oracle, functionName: "latest" });
@@ -67,7 +68,8 @@ async function send(request: WriteRequest) {
   return receipt;
 }
 
-export const faucet = () => send({ ...token, functionName: "faucet" });
+/** Mints USDCMock and wraps it into Zama's cUSDCMock for the caller, in one transaction. */
+export const faucet = () => send({ ...faucetContract, functionName: "claim" });
 
 /** Lets the arena pull stakes (ERC-7984 operator), for 30 days. */
 export const approveArena = () =>
