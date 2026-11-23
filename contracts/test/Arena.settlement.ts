@@ -224,7 +224,7 @@ describe("DarwinArena: settlement", function () {
     expect(pa.streak).to.eq(0);
     expect(pa.bestStreak).to.eq(2);
     expect(pa.points).to.eq(20 + 20 - 16);
-    expect(await f.arena.historyLength(f.alice.address)).to.eq(3n);
+    expect((await f.arena.historyOf(f.alice.address)).length).to.eq(3);
     expect(await balanceOf(f, f.alice)).to.eq(100n * USDC + 2n * 4_500_000n - 5n * USDC);
   });
 
