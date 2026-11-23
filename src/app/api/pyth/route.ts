@@ -13,6 +13,8 @@ const CACHE_MS = 3000;
 const RATE_LIMIT = 30; // requests per minute per client
 const hits = new Map<string, { count: number; reset: number }>();
 let cache: { at: number; body: unknown } | null = null;
+/** Feeds the API key is not entitled to (Hermes answers 403 "Not entitled: feed <id>"). */
+const notEntitled = new Set<string>();
 
 export async function GET(req: NextRequest) {
   const key = process.env.PYTH_API_KEY?.trim();
@@ -26,22 +28,34 @@ export async function GET(req: NextRequest) {
 
   if (cache && now - cache.at < CACHE_MS) return NextResponse.json(cache.body);
 
-  const url = `${HERMES}/v2/updates/price/latest?${FEEDS.map((f) => `ids[]=${f}`).join("&")}&parsed=true&encoding=hex`;
   try {
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, cache: "no-store", signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return NextResponse.json({ ok: false, reason: `hermes-${res.status}` }, { status: 502 });
-    const data = (await res.json()) as {
-      binary: { data: string[] };
-      parsed: { id: string; price: { price: string; expo: number; publish_time: number } }[];
-    };
-    const body = {
-      ok: true,
-      updateData: data.binary.data.map((d) => `0x${d}`),
-      publishTime: Math.min(...data.parsed.map((p) => p.price.publish_time)),
-      prices: data.parsed.map((p) => ({ id: `0x${p.id}`, price: Number(p.price.price) * 10 ** p.price.expo })),
-    };
-    cache = { at: now, body };
-    return NextResponse.json(body);
+    for (let attempt = 0; attempt < FEEDS.length; attempt++) {
+      const feeds = FEEDS.filter((f) => !notEntitled.has(f.toLowerCase()));
+      if (!feeds.length) return NextResponse.json({ ok: false, reason: "no-entitled-feed" }, { status: 502 });
+      const url = `${HERMES}/v2/updates/price/latest?${feeds.map((f) => `ids[]=${f}`).join("&")}&parsed=true&encoding=hex`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${key}` }, cache: "no-store", signal: AbortSignal.timeout(6000) });
+      if (res.status === 403) {
+        const m = /feed (0x)?([0-9a-fA-F]{64})/.exec(await res.text());
+        if (!m) return NextResponse.json({ ok: false, reason: "hermes-403" }, { status: 502 });
+        notEntitled.add(`0x${m[2].toLowerCase()}`);
+        continue;
+      }
+      if (!res.ok) return NextResponse.json({ ok: false, reason: `hermes-${res.status}` }, { status: 502 });
+      const data = (await res.json()) as {
+        binary: { data: string[] };
+        parsed: { id: string; price: { price: string; expo: number; publish_time: number } }[];
+      };
+      const body = {
+        ok: true,
+        updateData: data.binary.data.map((d) => `0x${d}`),
+        feeds,
+        publishTime: Math.min(...data.parsed.map((p) => p.price.publish_time)),
+        prices: data.parsed.map((p) => ({ id: `0x${p.id}`, price: Number(p.price.price) * 10 ** p.price.expo })),
+      };
+      cache = { at: now, body };
+      return NextResponse.json(body);
+    }
+    return NextResponse.json({ ok: false, reason: "no-entitled-feed" }, { status: 502 });
   } catch (e) {
     return NextResponse.json({ ok: false, reason: (e as Error).name }, { status: 502 });
   }
