@@ -67,9 +67,13 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
    **Mint this basket** to receive it as real confidential tokens.
    **Verify on Etherscan** shows every step as events on the arena contract.
 
-The keeper and bot must be running for prices, mutations and the bot opponent (see *Operations*).
-Every lifecycle step after joining is permissionless: if the keeper is slow, the Result screen
-offers **Settle now** / **Finalize now**.
+**Nothing has to run on our side.** If nobody joins within 10 s, the lobby offers **Play the
+practice bot**: a real second player that runs in your browser with its own key (gas sent once from
+your wallet, test cUSDC from the faucet), encrypts its own basket through the relayer and plays its
+seat on chain. Every keeper duty is permissionless, and the browser's **autopilot** performs any
+duty overdue by 20 s with its session key, without wallet pop-ups: fresh Pyth price rounds,
+mutation reveal, mutation application with the KMS proof, settlement, finalization with the KMS
+proof, draft timeouts. The ops keeper and bot are optional conveniences.
 
 ## Confidentiality design
 
@@ -123,9 +127,19 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
   nothing. A FREEZE that expires inside a segment splits it at `frozenUntil` exactly.
 - **Permissionless lifecycle**: `revealMutation`, `applyMutation`, `settle`, `finalize`,
   `claimDraftTimeout` can be called by anyone. The keeper is a convenience.
-- **Trust assumption**: prices come from `ArenaPriceOracle`, pushed by the keeper from public market
-  data (Binance, CoinGecko fallback), each asset mapped to its Pyth feed id. Pyth Hermes now requires
-  an API key and Pyth's Sepolia feeds are stale, hence the keeper-fed oracle.
+- **Prices** (every round is tagged with its source, shown in the duel):
+  1. **Pyth, trustless (primary)**: anyone can call `ArenaPriceOracle.pushPyth(updateData)`. The
+     signed Hermes update is posted to Pyth's Sepolia contract (`0xDd24…bd21`, Wormhole-verified)
+     and the six fresh Pyth prices become the round. The players' browsers do it themselves when
+     prices are stale; the Pyth API key stays on the server (`/api/pyth`, `PYTH_API_KEY`), and the
+     route cannot forge prices because the Pyth contract verifies the signatures.
+  2. **Keeper (optional)**: the ops keeper posts Pyth updates too, or market-data rounds as an
+     authorised updater.
+  3. **Public fallback (bounded)**: if Pyth is unavailable, `pushPublic` accepts public market
+     prices from anyone, at most every 20 s, each within +/-1 % of the last round and within
+     +/-5 % of the last Pyth round. *Trade-off*: in this mode players are semi-trusted price
+     reporters inside those bounds; a dishonest player could nudge prices by up to 1 % per 20 s.
+     It only exists so a duel never stalls; the UI shows when a round came from it.
 
 ## Game rules and scoring
 
@@ -230,9 +244,10 @@ and the app lives at `/`. Build-time variables (all public, no key in the front)
 | `NEXT_PUBLIC_BASE_PATH` | unset | `/arena-zama` for the hosted build |
 | `NEXT_PUBLIC_CHAIN` | `sepolia` | `localhost` for the local FHEVM mock |
 | `NEXT_PUBLIC_SEPOLIA_RPC` | `https://ethereum-sepolia-rpc.publicnode.com` | read RPC (writes go through the wallet) |
+| `PYTH_API_KEY` | unset | **server-only** (API route `/api/pyth`); without it the browser uses the bounded public fallback |
 
 Contract addresses come from `src/lib/chain/deployments.json` (committed); the relayer SDK is
-loaded from Zama's CDN.
+loaded from Zama's CDN. No private key is ever needed by the hosted front.
 
 ## Browser end-to-end
 
