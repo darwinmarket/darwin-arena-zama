@@ -26,6 +26,18 @@ const REGISTRY_ABI = [
   "function isConfidentialTokenValid(address confidentialToken) view returns (bool)",
 ];
 
+/** Pyth contract on Ethereum Sepolia (accepts Hermes updates, verified with a live update). */
+export const SEPOLIA_PYTH = "0xDd24F84d36BF92C65F92307595335bdFab5Bbd21";
+/** Pyth feed ids, in asset order: ETH, WBTC, ZAMA, XAUT, PENDLE, GBP (all vs USD). */
+export const PYTH_FEEDS = [
+  "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+  "0xc9d8b075a5c69303365ae23633d4e085199bf5c520a3b90fed1322a0342ffc33",
+  "0xe0d1c08b433ac422d7c09c2027e1aebcc3fcfbfcc64ef7fa33e50319e63e5597",
+  "0x44465e17d2e9d390e70c999d5a11fda4f092847fcd2e3e5aa089d96c98a30e67",
+  "0x9a4df90b25497f66b1afb012467e316e801ca3d839456db028892fe8c70c8016",
+  "0x84c2dde9633d93d1bcad84e7dc41c9d56578b7ec52fabedc1f335d673df0a7c1",
+];
+
 const FAUCET_AMOUNT = 100_000_000; // 100 USDC (6 decimals)
 const FAUCET_COOLDOWN = 3600;
 
@@ -55,7 +67,12 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
   }
 
   const faucet = await deploy("ArenaFaucet", { from: deployer, args: [stakeToken, FAUCET_AMOUNT, FAUCET_COOLDOWN], log: true });
-  const oracle = await deploy("ArenaPriceOracle", { from: deployer, args: [deployer], log: true });
+  // Pyth: the official contract on Sepolia, Pyth's MockPyth elsewhere
+  const pyth =
+    hre.network.name === "sepolia"
+      ? SEPOLIA_PYTH
+      : (await deploy("MockPyth", { from: deployer, args: [120, 1], log: true })).address;
+  const oracle = await deploy("ArenaPriceOracle", { from: deployer, args: [deployer, pyth, PYTH_FEEDS], log: true });
   const arena = await deploy("DarwinArena", {
     from: deployer,
     args: [deployer, stakeToken, oracle.address, treasury, TABLE_STAKES, TIMING],
@@ -76,5 +93,5 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
 };
 
 export default func;
-func.id = "deploy_darwin_arena_v3";
+func.id = "deploy_darwin_arena_v5";
 func.tags = ["DarwinArena"];

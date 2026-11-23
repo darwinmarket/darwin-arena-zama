@@ -23,6 +23,7 @@ import {
   useLivePrices,
   useNow,
   useOnChainProfile,
+  useOracleStatus,
   useRoundPrices,
   useWallet,
 } from "@/lib/chain/hooks";
@@ -83,6 +84,7 @@ export function Duel({
   const { data: live } = useLivePrices(3000);
   const { data: start } = useRoundPrices(match.startRoundId);
   const { data: checkpoint } = useRoundPrices(match.lastRoundId);
+  const { data: oracleStatus } = useOracleStatus();
 
   const side = match.players[0] === address ? 0 : 1;
   const rivalAddress = match.players[1 - side];
@@ -278,6 +280,12 @@ export function Duel({
         }
       >
         <ScoreChart history={history} elapsed={elapsed} duration={duration} mutations={mutations} />
+        {oracleStatus && (
+          <p className="mt-2 text-right font-mono text-[11px] text-white/45" title="On-chain scoring only uses oracle rounds; the chart extrapolates with live market prices">
+            On-chain price round #{oracleStatus.id} by <span className="text-white/70">{oracleStatus.source}</span>,{" "}
+            {Math.max(0, now - oracleStatus.timestamp)} s ago
+          </p>
+        )}
       </Panel>
 
       {/* ================= Baskets ================= */}

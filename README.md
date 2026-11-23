@@ -23,10 +23,11 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB`](https://sepolia.etherscan.io/address/0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB) | the game |
-| `ArenaPriceOracle` | [`0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765`](https://sepolia.etherscan.io/address/0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765) | round-based price feed |
+| `DarwinArena` | [`0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07`](https://sepolia.etherscan.io/address/0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07) | the game |
+| `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
+| Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
 | `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
-| `BasketMinter` | [`0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390`](https://sepolia.etherscan.io/address/0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390) | winners mint their basket as confidential tokens |
+| `BasketMinter` | [`0xf698bd2292cef07c06083BE267F4Ae64EcE45cD3`](https://sepolia.etherscan.io/address/0xf698bd2292cef07c06083BE267F4Ae64EcE45cD3) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -67,9 +68,13 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
    **Mint this basket** to receive it as real confidential tokens.
    **Verify on Etherscan** shows every step as events on the arena contract.
 
-The keeper and bot must be running for prices, mutations and the bot opponent (see *Operations*).
-Every lifecycle step after joining is permissionless: if the keeper is slow, the Result screen
-offers **Settle now** / **Finalize now**.
+**Nothing has to run on our side.** If nobody joins within 10 s, the lobby offers **Play the
+practice bot**: a real second player that runs in your browser with its own key (gas sent once from
+your wallet, test cUSDC from the faucet), encrypts its own basket through the relayer and plays its
+seat on chain. Every keeper duty is permissionless, and the browser's **autopilot** performs any
+duty overdue by 20 s with its session key, without wallet pop-ups: fresh Pyth price rounds,
+mutation reveal, mutation application with the KMS proof, settlement, finalization with the KMS
+proof, draft timeouts. The ops keeper and bot are optional conveniences.
 
 ## Confidentiality design
 
@@ -123,9 +128,21 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
   nothing. A FREEZE that expires inside a segment splits it at `frozenUntil` exactly.
 - **Permissionless lifecycle**: `revealMutation`, `applyMutation`, `settle`, `finalize`,
   `claimDraftTimeout` can be called by anyone. The keeper is a convenience.
-- **Trust assumption**: prices come from `ArenaPriceOracle`, pushed by the keeper from public market
-  data (Binance, CoinGecko fallback), each asset mapped to its Pyth feed id. Pyth Hermes now requires
-  an API key and Pyth's Sepolia feeds are stale, hence the keeper-fed oracle.
+- **Prices** (every round is tagged with its source, shown in the duel):
+  1. **Pyth, trustless (primary)**: anyone can call `ArenaPriceOracle.pushPyth(updateData)`. The
+     signed Hermes update is posted to Pyth's Sepolia contract (`0xDd24…bd21`, Wormhole-verified)
+     and every asset with a fresh Pyth price takes it (`pythMask` records which). Assets whose
+     feed is not covered by the API plan (today ZAMA, XAUT, PENDLE, GBP) take the caller's
+     fallback price under the public bounds below. The players' browsers do it themselves when
+     prices are stale; the Pyth API key stays on the server (`/api/pyth`, `PYTH_API_KEY`), and the
+     route cannot forge prices because the Pyth contract verifies the signatures.
+  2. **Keeper (optional)**: the ops keeper posts Pyth updates too, or market-data rounds as an
+     authorised updater.
+  3. **Public fallback (bounded)**: if Pyth is unavailable, `pushPublic` accepts public market
+     prices from anyone, at most every 20 s, each within +/-1 % of the last round and within
+     +/-5 % of the last Pyth round. *Trade-off*: in this mode players are semi-trusted price
+     reporters inside those bounds; a dishonest player could nudge prices by up to 1 % per 20 s.
+     It only exists so a duel never stalls; the UI shows when a round came from it.
 
 ## Game rules and scoring
 
@@ -175,7 +192,7 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
 ### Tests
 
 ```bash
-cd contracts && npm install && npx hardhat test     # 86 passing
+cd contracts && npm install && npx hardhat test     # 97 passing
 ```
 
 Suites: lobby, encrypted draft validity matrix and ACL isolation, homomorphic scoring, leader
@@ -230,9 +247,10 @@ and the app lives at `/`. Build-time variables (all public, no key in the front)
 | `NEXT_PUBLIC_BASE_PATH` | unset | `/arena-zama` for the hosted build |
 | `NEXT_PUBLIC_CHAIN` | `sepolia` | `localhost` for the local FHEVM mock |
 | `NEXT_PUBLIC_SEPOLIA_RPC` | `https://ethereum-sepolia-rpc.publicnode.com` | read RPC (writes go through the wallet) |
+| `PYTH_API_KEY` | unset | **server-only** (API route `/api/pyth`); without it the browser uses the bounded public fallback |
 
 Contract addresses come from `src/lib/chain/deployments.json` (committed); the relayer SDK is
-loaded from Zama's CDN.
+loaded from Zama's CDN. No private key is ever needed by the hosted front.
 
 ## Browser end-to-end
 

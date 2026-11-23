@@ -221,6 +221,21 @@ export function useRoundPrices(roundId?: bigint) {
   });
 }
 
+const SOURCES = ["keeper", "Pyth", "public fallback"] as const;
+
+/** Latest oracle round and which source priced it (keeper, Pyth, public fallback). */
+export function useOracleStatus(interval = 6000) {
+  return useQuery({
+    queryKey: ["oracle-status"],
+    queryFn: async () => {
+      const [id, ts] = await arena.latestRound();
+      const source = await arena.roundSource(id);
+      return { id: Number(id), timestamp: Number(ts), source: SOURCES[Number(source)] ?? "unknown" };
+    },
+    refetchInterval: interval,
+  });
+}
+
 /** Wall clock in seconds, ticking. Sepolia block timestamps track wall time closely. */
 export function useNow(tickMs = 1000) {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));

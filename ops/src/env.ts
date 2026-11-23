@@ -91,14 +91,18 @@ const TX_GAS_CAP = 16_000_000n;
  * basket of a match (which also starts the duel) or a checkpoint that crosses a FREEZE split
  * costs more than the estimate taken a block earlier. Unused gas is not charged.
  */
-export async function send(contract: Contract, method: string, ...args: unknown[]) {
+export async function send(contract: Contract, method: string, ...rawArgs: unknown[]) {
   const fn = contract.getFunction(method);
+  // optional trailing overrides, e.g. { value } for payable calls
+  const last = rawArgs[rawArgs.length - 1];
+  const overrides = last && typeof last === "object" && !Array.isArray(last) && "value" in last ? (rawArgs.pop() as { value: bigint }) : {};
+  const args = rawArgs;
   // A public RPC node may not have seen our previous transaction yet (allowance, balance,
   // match status): retry the estimate a few times before treating a revert as real.
   let estimate = 0n;
   for (let attempt = 0; ; attempt++) {
     try {
-      estimate = await fn.estimateGas(...args);
+      estimate = await fn.estimateGas(...args, overrides);
       break;
     } catch (e) {
       if (attempt >= 3) throw e;
@@ -107,7 +111,7 @@ export async function send(contract: Contract, method: string, ...args: unknown[
   }
   let gasLimit = estimate * 2n;
   if (gasLimit > TX_GAS_CAP) gasLimit = TX_GAS_CAP;
-  const tx = await fn(...args, { gasLimit });
+  const tx = await fn(...args, { ...overrides, gasLimit });
   const receipt = await tx.wait();
   if (!receipt || receipt.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);
   return receipt;

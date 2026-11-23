@@ -7,10 +7,12 @@
 import { useEffect, useRef, useState } from "react";
 import { createPublicClient, createWalletClient, http, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { DarwinArenaAbi } from "./abis";
+import { ArenaPriceOracleAbi, DarwinArenaAbi } from "./abis";
+import { asset } from "../asset";
+import { ARENA_ASSETS } from "../assets";
 import type { OnChainMatch } from "./arena";
 import { mutationHandles, outcomeHandles } from "./arena";
-import { ADDRESSES, CHAIN, MatchStatus, RPC_URL } from "./config";
+import { ADDRESSES, ASSET_ORDER, CHAIN, MatchStatus, PRICE_DECIMALS, RPC_URL } from "./config";
 import { publicDecrypt } from "./fhe";
 import { practiceBot } from "./practiceBot";
 
@@ -30,14 +32,61 @@ function sessionClients() {
   };
 }
 
-async function call(functionName: string, args: readonly unknown[]) {
+async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n) {
   const c = sessionClients();
   if (!c) throw new Error("no session key");
-  const req = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi, functionName, args, account: c.account } as never;
+  const req = { address: target.address, abi: target.abi, functionName, args, account: c.account, value } as never;
   const estimate = await c.pub.estimateContractGas(req);
   const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
   const hash = await c.wallet.writeContract({ ...(req as object), gas } as never);
   await c.pub.waitForTransactionReceipt({ hash });
+}
+
+// ---------------------------------------------------------------- prices
+
+const PYTH_ABI = [
+  { type: "function", name: "getUpdateFee", stateMutability: "view", inputs: [{ name: "updateData", type: "bytes[]" }], outputs: [{ type: "uint256" }] },
+] as const;
+const ORACLE = { address: ADDRESSES.ArenaPriceOracle, abi: ArenaPriceOracleAbi } as const;
+/** A new round is pushed when the last one is this old (the oracle's public spacing is 20 s). */
+const PRICE_STALE = 25;
+const BINANCE = ARENA_ASSETS.map((a) => a.binance);
+
+/**
+ * Keeps prices moving with nothing running on our side. Primary: a signed Pyth update from our
+ * server route, posted on chain (trustless). Fallback: public market prices, clamped to the
+ * oracle's bounds (+/-1 % per round), pushed with `pushPublic`.
+ * Returns the source used, or null when no push was needed / possible.
+ */
+async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null> {
+  const c = sessionClients();
+  if (!c) return null;
+  const [, ts, last] = (await c.pub.readContract({ ...ORACLE, functionName: "latest" } as never)) as [bigint, bigint, readonly bigint[]];
+  if (now - Number(ts) < PRICE_STALE) return null;
+  // Fallback prices from public market data, clamped to the oracle's +/-1 % bound per round
+  const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(BINANCE))}`;
+  const rows = (await (await fetch(url)).json()) as { symbol: string; price: string }[];
+  const by = new Map(rows.map((r) => [r.symbol, Number(r.price)]));
+  const fallback = ASSET_ORDER.map((_, i) => {
+    const p = BigInt(Math.round((by.get(BINANCE[i]) ?? 0) * 10 ** PRICE_DECIMALS));
+    const lo = (last[i] * 9_901n) / 10_000n;
+    const hi = (last[i] * 10_099n) / 10_000n;
+    return p < lo ? lo : p > hi ? hi : p;
+  });
+  try {
+    const res = await fetch(asset("/api/pyth"), { cache: "no-store" });
+    const body = (await res.json()) as { ok: boolean; updateData?: Hex[] };
+    if (body.ok && body.updateData) {
+      const pyth = (await c.pub.readContract({ ...ORACLE, functionName: "pyth" } as never)) as Hex;
+      const fee = (await c.pub.readContract({ address: pyth, abi: PYTH_ABI, functionName: "getUpdateFee", args: [body.updateData] } as never)) as bigint;
+      await call("pushPyth", [body.updateData, fallback], ORACLE, fee);
+      return "pyth";
+    }
+  } catch {
+    // Pyth unavailable: bounded public round
+  }
+  await call("pushPublic", [fallback], ORACLE);
+  return "public";
 }
 
 /** The next overdue duty for this match, if any. */
@@ -110,7 +159,13 @@ export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined,
             }
           }
         }
-        // 2. keeper duties nobody did in time
+        // 2. prices: a fresh round when the oracle is stale (Pyth first, bounded public fallback)
+        const s = Number(match.status);
+        if (s === MatchStatus.Drafting || s === MatchStatus.Live) {
+          const pushed = await pushPricesIfStale(now).catch(() => null);
+          if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
+        }
+        // 3. keeper duties nobody did in time
         const duty = overdueDuty(match, now, timing.offsets, timing.grace);
         if (duty && sessionClients()) {
           setStatus(`Autopilot: ${duty}…`);

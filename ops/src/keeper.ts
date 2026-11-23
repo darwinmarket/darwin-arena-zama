@@ -3,13 +3,13 @@
  * draft timeouts, mutation reveal + proof-verified application, settlement, finalisation.
  * It holds no special power over matches: anyone could run these calls.
  */
-import { Interface, type Contract, type NonceManager } from "ethers";
+import { Contract, Interface, type NonceManager } from "ethers";
 import { DarwinArenaAbi } from "../../src/lib/chain/abis";
 
 const ARENA_INTERFACE = new Interface(DarwinArenaAbi);
 import { NETWORK, contracts, log, managedWallet, provider, send } from "./env";
 import { publicDecrypt } from "./fhe";
-import { fetchPrices } from "./prices";
+import { boundedFallback, fetchPrices, fetchPythUpdate } from "./prices";
 
 export const Status = { None: 0, Open: 1, Drafting: 2, Live: 3, Settled: 4, Finalized: 5, Cancelled: 6 } as const;
 
