@@ -77,12 +77,12 @@ export function Lobby({
       }
       if (!address) return setPending(null);
       if (!(await isOperator(address))) {
-        setPending("Allow the arena to escrow your cUSDC…");
+        setPending("One-time approval: confirm in your wallet…");
         await approveArena();
       }
       // this browser's session key runs overdue keeper duties and the practice bot: gas once
       await practiceBot().fundGas((step) => setPending(step));
-      setPending("Taking a seat (encrypted stake transfer)…");
+      setPending("Encrypted stake transfer: confirm in your wallet…");
       const id = await joinTable(STAKES.indexOf(stake));
       onJoined(id);
     } catch (e) {
@@ -187,7 +187,7 @@ export function Lobby({
         </div>
 
         {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
-        {status === MatchStatus.Open && elapsed >= 10 && !pending && (
+        {status === MatchStatus.Open && elapsed >= 3 && !pending && (
           <div className="mt-4 flex flex-col items-center gap-2">
             <button
               onClick={summonBot}
@@ -209,7 +209,7 @@ export function Lobby({
               onClick={findMatch}
               className="flex-1 rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-xl font-bold uppercase tracking-wider text-[#1a0612] shadow-[0_10px_40px_-10px_#ff3fb4] transition hover:brightness-110 disabled:opacity-60"
             >
-              {pending ?? (searching ? "Searching… (the Darwin bot steps in after a few seconds)" : `Find a match for ${stake} cUSDC`)}
+              {pending ?? (searching ? "Waiting for a rival… or play the practice bot" : `Find a match for ${stake} cUSDC`)}
             </button>
             {status === MatchStatus.Open && matchId ? (
               <button
