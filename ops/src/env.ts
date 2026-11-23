@@ -2,7 +2,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Contract, HDNodeWallet, JsonRpcProvider, NonceManager, Wallet, type Signer } from "ethers";
-import { ArenaPriceOracleAbi, ConfidentialUSDCAbi, DarwinArenaAbi } from "../../src/lib/chain/abis";
+import {
+  ArenaFaucetAbi,
+  ArenaPriceOracleAbi,
+  ConfidentialTokenWrapperAbi,
+  DarwinArenaAbi,
+  MintableERC20MockAbi,
+} from "../../src/lib/chain/abis";
 import deployments from "../../src/lib/chain/deployments.json" with { type: "json" };
 
 export type NetworkName = "sepolia" | "localhost";
@@ -49,14 +55,28 @@ export function walletAddress(role: keyof typeof LOCAL_INDEX): string {
 
 const addresses = (deployments as Record<string, Record<string, string>>)[String(CHAIN_ID)];
 if (!addresses) throw new Error(`no deployment for chain ${CHAIN_ID}: run the contracts deploy + export first`);
-export const ADDRESSES = addresses as { DarwinArena: string; ConfidentialUSDC: string; ArenaPriceOracle: string; deployBlock?: string };
+export const ADDRESSES = addresses as {
+  DarwinArena: string;
+  ArenaPriceOracle: string;
+  ArenaFaucet: string;
+  /** Stake token: Zama's cUSDCMock on Sepolia, the same wrapper deployed locally. */
+  StakeToken: string;
+  deployBlock?: string;
+};
 
 export function contracts(signer: Signer) {
   return {
     arena: new Contract(ADDRESSES.DarwinArena, DarwinArenaAbi, signer),
-    token: new Contract(ADDRESSES.ConfidentialUSDC, ConfidentialUSDCAbi, signer),
+    token: new Contract(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, signer),
+    faucet: new Contract(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, signer),
     oracle: new Contract(ADDRESSES.ArenaPriceOracle, ArenaPriceOracleAbi, signer),
   };
+}
+
+/** The public-mint underlying of the stake wrapper (USDCMock). */
+export async function stakeUnderlying(signer: Signer) {
+  const wrapper = new Contract(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, signer);
+  return new Contract(await wrapper.underlying(), MintableERC20MockAbi, signer);
 }
 
 export const log = (scope: string, ...args: unknown[]) =>
