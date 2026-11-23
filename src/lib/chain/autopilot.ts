@@ -216,5 +216,13 @@ export function useAutopilot(
     return () => clearInterval(t);
   }, [id, match, timing]);
 
-  return status;
+  // a long KMS round trip must not leave a stale line on screen: hide a status after 12 s
+  const [shown, setShown] = useState<string | null>(null);
+  useEffect(() => {
+    setShown(status);
+    if (!status) return;
+    const t = setTimeout(() => setShown(null), 12_000);
+    return () => clearTimeout(t);
+  }, [status]);
+  return shown;
 }

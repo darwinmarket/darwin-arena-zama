@@ -253,6 +253,18 @@ export function useRoundPrices(roundId?: bigint) {
 const SOURCES = ["keeper", "Pyth", "public fallback"] as const;
 
 /** Latest oracle round and which source priced it (keeper, Pyth, public fallback). */
+/** Latest oracle prices (the prices the duel is scored with), keyed by symbol. */
+export function useOraclePrices(interval = 10_000) {
+  return useQuery({
+    queryKey: ["oracle-prices"],
+    queryFn: async () => {
+      const [, , prices] = await arena.latestRound();
+      return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, Number(prices[i]) / 10 ** PRICE_DECIMALS])) as Record<string, number>;
+    },
+    refetchInterval: interval,
+  });
+}
+
 export function useOracleStatus(interval = 6000) {
   return useQuery({
     queryKey: ["oracle-status"],
