@@ -13,7 +13,7 @@ import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch, fr
 import { MatchStatus } from "@/lib/chain/config";
 import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { STAKES } from "@/lib/mock";
-import { practiceBot } from "@/lib/chain/practiceBot";
+import { practiceBot, warmPracticeBot } from "@/lib/chain/practiceBot";
 import { useProfile } from "@/lib/store";
 
 const TABLES: Record<number, { name: string; tag: string; icon: IconType; color: string }> = {
@@ -73,6 +73,11 @@ export function Lobby({
     return () => clearTimeout(t);
   }, [found, countdown, stake, onMatched]);
 
+  // get the practice bot ready while the player browses the lobby (no wallet prompt)
+  useEffect(() => {
+    if (isConnected) warmPracticeBot().catch(() => {});
+  }, [isConnected]);
+
   const findMatch = async (opts?: { skipHandle?: boolean }) => {
     setError(null);
     if (needsHandle && !opts?.skipHandle) return setAskHandle(true);
@@ -88,6 +93,8 @@ export function Lobby({
       }
       // this browser's session key runs overdue keeper duties and the practice bot: gas once
       await practiceBot().fundGas((step) => setPending(step));
+      // the bot prepares its seat while the player's stake transaction is mined
+      warmPracticeBot().catch(() => {});
       setPending("Encrypted stake transfer: confirm in your wallet…");
       const id = await joinTable(STAKES.indexOf(stake));
       onJoined(id);
@@ -104,7 +111,8 @@ export function Lobby({
     setError(null);
     try {
       const bot = practiceBot();
-      await bot.prepare((step) => setPending(step));
+      setPending("Practice bot gets ready…");
+      if (!(await warmPracticeBot().catch(() => false))) await bot.prepare((step) => setPending(step));
       setPending("Practice bot takes the seat…");
       await bot.join(match.table);
     } catch (e) {

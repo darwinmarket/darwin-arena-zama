@@ -40,9 +40,13 @@ export function practiceBot() {
       }
     },
 
-    /** Gas, stake from the faucet, arena approval, name. */
-    async prepare(onStep: (s: string) => void) {
-      await this.fundGas(onStep);
+    async hasGas() {
+      return (await pub.getBalance({ address: account.address })) >= MIN_GAS;
+    },
+
+    /** Gas, stake from the faucet, arena approval, name. Each step is skipped once done. */
+    async prepare(onStep: (s: string) => void, fund = true) {
+      if (fund) await this.fundGas(onStep);
       const last = (await read(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, "lastClaim", [account.address])) as bigint;
       if (last === 0n || BigInt(Math.floor(Date.now() / 1000)) > last + 3600n) {
         onStep("Practice bot claims test cUSDC…");
@@ -87,6 +91,32 @@ export function practiceBot() {
 }
 
 export type PracticeBot = ReturnType<typeof practiceBot>;
+
+let warming: Promise<boolean> | null = null;
+/**
+ * Prepares the bot's seat in the background (faucet claim, arena approval, name: one 12 s block
+ * each), so that summoning it later is a single joinTable. Never asks the wallet: does nothing
+ * until this browser's session key has gas. Resolves true when the bot is ready.
+ */
+export function warmPracticeBot(): Promise<boolean> {
+  if (!sessionClients(true)) return Promise.resolve(false);
+  warming ??= (async () => {
+    const bot = practiceBot();
+    if (!(await bot.hasGas())) return false;
+    await bot.prepare(() => {}, false);
+    return true;
+  })().then(
+    (ready) => {
+      if (!ready) warming = null; // try again once the session key is funded
+      return ready;
+    },
+    (e) => {
+      warming = null;
+      throw e;
+    },
+  );
+  return warming;
+}
 export const isPracticeBot = (address: string) =>
   typeof window !== "undefined" && !!localStorage.getItem(KEY) && privateKeyToAccount(localStorage.getItem(KEY) as Hex).address.toLowerCase() === address.toLowerCase();
 
