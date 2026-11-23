@@ -236,7 +236,7 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
   const t0 = Date.now();
   const res: Result = { wave, scenario: sc.name, table: sc.table, a: A.address, b: B.address, ok: false };
   try {
-    const [a0, b0] = await Promise.all([balanceOf(A), balanceOf(B)]);
+    const [a0, b0] = await Promise.all([settledBalance(A), settledBalance(B)]);
     // Seat A (opens) then B (joins), atomically per table so pairs never interleave
     const id = await withTableLock(sc.table, async () => {
       const ra = await send(A.arena, "joinTable", sc.table);
@@ -344,7 +344,7 @@ const plan = waves(WAVES);
 // Extra: an open match withdrawn before anyone joins must refund the stake.
 {
   const p = players[0];
-  const before = await balanceOf(p);
+  const before = await settledBalance(p);
   const r = await withTableLock(2, async () => {
     const receipt = await send(p.arena, "joinTable", 2);
     const id = eventId(p.arena, receipt, "MatchCreated")!;
