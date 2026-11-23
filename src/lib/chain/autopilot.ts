@@ -16,8 +16,14 @@ import { publicDecrypt } from "./fhe";
 import { practiceBot } from "./practiceBot";
 import { sessionClients, sessionWrite } from "./sessionKey";
 
-/** Seconds a duty may be overdue before the browser does it itself (the keeper goes first). */
-export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ?? 20);
+/**
+ * Seconds a duty may be overdue before the browser does it itself. The game runs serverless, so
+ * the player's browser *is* the keeper: waiting for someone else only delays every mutation.
+ * A deployment with a dedicated keeper can raise it with NEXT_PUBLIC_AUTOPILOT_GRACE.
+ */
+export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ?? 0);
+/** Tick period: short enough that a due mutation is revealed within a couple of seconds. */
+const TICK_MS = 2000;
 
 async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n) {
   if (!sessionClients()) throw new Error("no session key");
@@ -80,14 +86,23 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
     const start = Number(m.startAt);
     const revealed = Number(m.mutationsRevealed);
     const applied = Number(m.mutationsApplied);
-    if (applied < revealed && now > start + offsets[applied] + g) return "applyMutation";
-    if (revealed < 3 && now > start + offsets[revealed] + g) return "revealMutation";
+    // a revealed mutation is applied as soon as the KMS has decrypted it (no extra wait)
+    if (applied < revealed) return "applyMutation";
+    if (revealed < 3 && now >= start + offsets[revealed] + g) return "revealMutation";
     const end = Number(m.endAt);
-    if (now > end + g && (applied === 3 || now > end + settleGrace)) return "settle";
+    if (now >= end + g && (applied === 3 || now > end + settleGrace)) return "settle";
   }
   if (s === MatchStatus.Settled) return "finalize";
   return null;
 }
+
+const DUTY_LABEL: Record<string, string> = {
+  revealMutation: "Revealing the encrypted mutation…",
+  applyMutation: "KMS decrypting the mutation…",
+  settle: "Bell: encrypted comparison + payout…",
+  finalize: "KMS decrypting the verdict…",
+  claimDraftTimeout: "Draft timeout…",
+};
 
 async function perform(id: bigint, duty: string, m: OnChainMatch) {
   if (duty === "applyMutation") {
@@ -141,29 +156,32 @@ export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined,
             }
           }
         }
-        // 2. prices: a fresh round when the oracle is stale (Pyth first, bounded public fallback)
-        const s = Number(match.status);
-        if (s === MatchStatus.Drafting || s === MatchStatus.Live) {
-          const pushed = await pushPricesIfStale(now).catch(() => null);
-          if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
-        }
-        // 3. keeper duties nobody did in time
+        // 2. keeper duties first: a due mutation or the bell must not wait behind a price push
         const duty = overdueDuty(match, now, timing.offsets, timing.grace);
         if (duty && sessionClients()) {
-          setStatus(`Autopilot: ${duty}…`);
+          setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);
           await perform(id, duty, match);
+        }
+        // 3. prices: a fresh round when the oracle is stale (Pyth first, bounded public fallback).
+        //    Also while waiting for a rival, so the oracle has caught up with the market by the
+        //    time the duel starts (a lagging fallback asset would otherwise jump at the start).
+        const s = Number(match.status);
+        if (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live) {
+          const pushed = await pushPricesIfStale(Math.floor(Date.now() / 1000)).catch(() => null);
+          if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
         }
         setStatus(null);
       } catch (e) {
         const msg = (e as Error).message ?? "";
         // another browser or the keeper did it first: nothing to report
-        if (/WrongStatus|NothingTo|MutationNotDue|TooSoon|AlreadySubmitted|DraftStillOpen/.test(msg)) setStatus(null);
+        // the KMS has not decrypted the revealed mutation yet: retried on the next tick
+        if (/WrongStatus|NothingTo|MutationNotDue|DuelNotOver|MutationsPending|TooSoon|AlreadySubmitted|DraftStillOpen|not ready|404/i.test(msg)) setStatus(null);
         else setStatus(`Autopilot retrying: ${friendlyError(e)}`);
       } finally {
         busy.current = false;
       }
     };
-    const t = setInterval(tick, 5000);
+    const t = setInterval(tick, TICK_MS);
     tick();
     return () => clearInterval(t);
   }, [id, match, timing]);
