@@ -13,11 +13,11 @@ function Inner() {
   return (
     <>
       <TradingFloorBackground dim={0.5} />
-      {v === "draft" && <Draft onLocked={() => {}} initial={[{ symbol: "SOL", weight: 40 }, { symbol: "JUP", weight: 35 }, { symbol: "BONK", weight: 25 }]} />}
+      {v === "draft" && <Draft onLocked={() => {}} initial={[{ symbol: "cWETH", weight: 40 }, { symbol: "cWBTC", weight: 35 }, { symbol: "cZAMA", weight: 25 }]} />}
       {v === "lobby" && <Lobby onMatched={() => {}} />}
       {v === "profil" && <ProfilTab />}
       {v === "rank" && <RankTab />}
-      {v === "duel" && <Duel basket={[{ symbol: "WIF", weight: 40 }, { symbol: "BONK", weight: 30 }, { symbol: "JUP", weight: 30 }]} stake={5} onEnd={() => {}} />}
+      {v === "duel" && <Duel basket={[{ symbol: "cPENDLE", weight: 40 }, { symbol: "cZAMA", weight: 30 }, { symbol: "cWBTC", weight: 30 }]} stake={5} onEnd={() => {}} />}
     </>
   );
 }

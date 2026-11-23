@@ -23,9 +23,9 @@ const FREEZE_SECONDS = 30;
 const ME_COLOR = "#2de2ff";
 const OPP_COLOR = "#ff3fb4";
 const OPP_BASKET: BasketLeg[] = [
-  { symbol: "BONK", weight: 50 },
-  { symbol: "WIF", weight: 30 },
-  { symbol: "SOL", weight: 20 },
+  { symbol: "cZAMA", weight: 50 },
+  { symbol: "cPENDLE", weight: 30 },
+  { symbol: "cWETH", weight: 20 },
 ];
 
 const MUTATION_ART: Record<MutationKind, { icon: IconType; color: string; title: string }> = {
