@@ -1,6 +1,7 @@
 // Chain configuration of the front: which network, which contracts, game constants mirrored from
 // DarwinArena. The asset order is the on-chain order of the encrypted weights.
 import { hardhat, sepolia } from "viem/chains";
+import { ASSET_SYMBOLS } from "../assets";
 import deployments from "./deployments.json";
 
 export const CHAIN = process.env.NEXT_PUBLIC_CHAIN === "localhost" ? hardhat : sepolia;
@@ -10,16 +11,27 @@ export const SEPOLIA_RPC = process.env.NEXT_PUBLIC_SEPOLIA_RPC ?? "https://ether
 export const RPC_URL = IS_LOCAL ? "http://127.0.0.1:8545" : SEPOLIA_RPC;
 export const EXPLORER = IS_LOCAL ? null : "https://sepolia.etherscan.io";
 
-type Deployment = { DarwinArena: `0x${string}`; ConfidentialUSDC: `0x${string}`; ArenaPriceOracle: `0x${string}`; deployBlock?: string };
+type Deployment = {
+  DarwinArena: `0x${string}`;
+  ArenaPriceOracle: `0x${string}`;
+  ArenaFaucet: `0x${string}`;
+  /** Zama's cUSDCMock on Sepolia (registry-verified), the same wrapper locally. */
+  StakeToken: `0x${string}`;
+  cWBTC?: `0x${string}`;
+  cPENDLE?: `0x${string}`;
+  deployBlock?: string;
+};
+const ZERO = "0x0000000000000000000000000000000000000000" as const;
 const all = deployments as Record<string, Deployment>;
 export const ADDRESSES: Deployment = all[String(CHAIN.id)] ?? {
-  DarwinArena: "0x0000000000000000000000000000000000000000",
-  ConfidentialUSDC: "0x0000000000000000000000000000000000000000",
-  ArenaPriceOracle: "0x0000000000000000000000000000000000000000",
+  DarwinArena: ZERO,
+  ArenaPriceOracle: ZERO,
+  ArenaFaucet: ZERO,
+  StakeToken: ZERO,
 };
 
-/** On-chain asset order (index of each encrypted weight). */
-export const ASSET_ORDER = ["SOL", "JUP", "BONK", "WIF", "JTO", "PYTH"] as const;
+/** On-chain asset order (index of each encrypted weight): the Zama confidential tokens. */
+export const ASSET_ORDER = ASSET_SYMBOLS;
 export const PRICE_DECIMALS = 10;
 export const USDC_DECIMALS = 6;
 /** Table index on chain -> stake in USDC, as in the lobby. */
