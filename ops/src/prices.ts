@@ -61,18 +61,44 @@ function pythKey(): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : undefined;
 }
 
-/** Signed Pyth Hermes update for the six feeds (posted on chain with oracle.pushPyth). */
+const notEntitled = new Set<string>();
+
+/**
+ * Signed Pyth Hermes update for the feeds the API key is entitled to (posted on chain with
+ * oracle.pushPyth); feeds answered with 403 "Not entitled" are skipped and priced by the bounded
+ * fallback instead.
+ */
 export async function fetchPythUpdate(): Promise<string[] | null> {
   const key = pythKey();
   if (!key) return null;
-  const ids = ARENA_ASSETS.map((a) => `ids[]=${a.pythFeed}`).join("&");
-  const res = await fetch(`https://hermes.pyth.network/v2/updates/price/latest?${ids}&encoding=hex`, {
-    headers: { Authorization: `Bearer ${key}` },
-    signal: AbortSignal.timeout(8000),
+  for (let attempt = 0; attempt < ARENA_ASSETS.length; attempt++) {
+    const feeds = ARENA_ASSETS.map((a) => a.pythFeed.toLowerCase()).filter((f) => !notEntitled.has(f));
+    if (!feeds.length) return null;
+    const res = await fetch(`https://hermes.pyth.network/v2/updates/price/latest?${feeds.map((f) => `ids[]=${f}`).join("&")}&encoding=hex`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 403) {
+      const m = /feed (0x)?([0-9a-fA-F]{64})/.exec(await res.text());
+      if (!m) return null;
+      notEntitled.add(`0x${m[2].toLowerCase()}`);
+      continue;
+    }
+    if (!res.ok) throw new Error(`hermes ${res.status}`);
+    const body = (await res.json()) as { binary: { data: string[] } };
+    return body.binary.data.map((d) => `0x${d}`);
+  }
+  return null;
+}
+
+/** Market prices clamped to +/-0.99 % of the last round (the oracle's fallback bound). */
+export async function boundedFallback(last: readonly bigint[]): Promise<bigint[]> {
+  const { prices } = await fetchPrices();
+  return prices.map((p, i) => {
+    const lo = (last[i] * 9_901n) / 10_000n;
+    const hi = (last[i] * 10_099n) / 10_000n;
+    return p < lo ? lo : p > hi ? hi : p;
   });
-  if (!res.ok) throw new Error(`hermes ${res.status}`);
-  const body = (await res.json()) as { binary: { data: string[] } };
-  return body.binary.data.map((d) => `0x${d}`);
 }
 
 export async function fetchPrices(): Promise<{ prices: bigint[]; source: string }> {

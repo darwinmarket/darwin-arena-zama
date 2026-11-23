@@ -9,7 +9,7 @@ import { DarwinArenaAbi } from "../../src/lib/chain/abis";
 const ARENA_INTERFACE = new Interface(DarwinArenaAbi);
 import { NETWORK, contracts, log, managedWallet, provider, send } from "./env";
 import { publicDecrypt } from "./fhe";
-import { fetchPrices, fetchPythUpdate } from "./prices";
+import { boundedFallback, fetchPrices, fetchPythUpdate } from "./prices";
 
 export const Status = { None: 0, Open: 1, Drafting: 2, Live: 3, Settled: 4, Finalized: 5, Cancelled: 6 } as const;
 
