@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
+import { ARENA_ASSETS } from "../assets";
 import { rankFromPoints } from "../rank";
 import type { Player } from "../types";
 import * as arena from "./arena";
@@ -63,7 +64,7 @@ export function useCusdcBalance() {
   const value = useQuery({
     queryKey: ["cusdc-value", handle.data],
     queryFn: async () => {
-      const [v] = await decrypt([{ handle: handle.data!, contract: ADDRESSES.ConfidentialUSDC }]);
+      const [v] = await decrypt([{ handle: handle.data!, contract: ADDRESSES.StakeToken }]);
       return Number(v) / 10 ** USDC_DECIMALS;
     },
     enabled: !!handle.data && revealed,
@@ -180,7 +181,7 @@ export function useInvalidate() {
 
 // ---------------------------------------------------------------- prices
 
-const BINANCE = ["SOLUSDT", "JUPUSDT", "BONKUSDT", "WIFUSDT", "JTOUSDT", "PYTHUSDT"];
+const BINANCE = ARENA_ASSETS.map((a) => a.binance);
 
 /**
  * Live prices for the chart (same public source as the keeper), with the on-chain oracle as
