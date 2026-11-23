@@ -123,7 +123,8 @@ export function Duel({
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
   // A rebalance must land before the next mutation's scheduled time (the contract rejects it while
   // a due mutation is unapplied); leave room for encryption + a Sepolia block or two.
-  const REBALANCE_GUARD = 18;
+  // Measured on Sepolia: a rebalance is mined about one block (12 s) after it is signed.
+  const REBALANCE_GUARD = 12;
   const nextMutationAt = applied < 3 ? startAt + offsets[applied] : Infinity;
   const pendingMutation = applied < 3 && now >= nextMutationAt - REBALANCE_GUARD;
   const mutationResolving = applied < 3 && now >= nextMutationAt;
@@ -210,11 +211,20 @@ export function Duel({
     setHistory((h) => (h[h.length - 1].t >= elapsed ? h : [...h, { t: elapsed, my, opp: NaN }]));
   }, [elapsed, my]);
 
+  // when each rebalance was first seen (the feed must not follow the clock)
+  const rebalanceSeen = useRef<{ me: number[]; rival: number[] }>({ me: [], rival: [] });
+  while (rebalanceSeen.current.me.length < myRebalances) rebalanceSeen.current.me.push(elapsed);
+  while (rebalanceSeen.current.rival.length < rivalRebalances) rebalanceSeen.current.rival.push(elapsed);
+
   const feed: FeedItem[] = useMemo(() => {
     const items: FeedItem[] = [{ t: 0, text: "Duel started: both baskets are encrypted on chain", tone: "info" }];
     mutations.forEach((m) => m.fired && items.push({ t: m.at, text: m.label, tone: "mutation" }));
-    if (myRebalances) items.push({ t: elapsed, text: `You rebalanced (${myRebalances}/${MAX_REBALANCES}), new weights encrypted`, tone: "me" });
-    if (rivalRebalances) items.push({ t: elapsed, text: `${rival.name} rebalanced ${rivalRebalances}x: you cannot see what changed`, tone: "info" });
+    rebalanceSeen.current.me.forEach((t, i) =>
+      items.push({ t, text: `You rebalanced (${i + 1}/${MAX_REBALANCES}), new weights encrypted`, tone: "me" }),
+    );
+    rebalanceSeen.current.rival.forEach((t) =>
+      items.push({ t, text: `${rival.name} rebalanced: you cannot see what changed`, tone: "info" }),
+    );
     if (lead) items.push({ t: mutations[applied - 1]?.at ?? 0, text: lead === "me" ? "Beacon: you lead" : lead === "rival" ? `Beacon: ${rival.name} leads` : "Beacon: dead even", tone: "info" });
     if (mutationResolving && left > 0)
       items.push({ t: offsets[applied], text: `Mutation ${applied + 1}/3 is due: decrypting it on chain…`, tone: "mutation" });
@@ -237,11 +247,12 @@ export function Duel({
   // ---------------------------------------------------------------- end of duel
   const ended = useRef(false);
   useEffect(() => {
-    if (!ended.current && Number(match.status) >= MatchStatus.Settled) {
+    // at the bell: the result screen takes over (with this score) while the chain settles
+    if (!ended.current && (Number(match.status) >= MatchStatus.Settled || left === 0)) {
       ended.current = true;
       onEnd({ myScore: my, oppScore: NaN, myBasket });
     }
-  }, [match.status, my, myBasket, onEnd]);
+  }, [match.status, left, my, myBasket, onEnd]);
 
   // ---------------------------------------------------------------- rebalance
   const [editing, setEditing] = useState(false);
@@ -257,6 +268,11 @@ export function Duel({
     try {
       await rebalanceTx(matchId, address, toWeights(legs));
     } catch (e) {
+      // signed too late: the mutation became due first. Keep the basket and send it right after.
+      if (/MutationPending/.test(String((e as Error).message ?? "")) || friendlyError(e) === "A mutation is resolving on chain, try again in a few seconds") {
+        setQueued(legs);
+        return;
+      }
       setRebalanceError(friendlyError(e));
     } finally {
       setRebalancing(null);

@@ -127,6 +127,10 @@ async function perform(id: bigint, duty: string, m: OnChainMatch) {
 export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined, timing?: { offsets: number[]; grace: number }) {
   const [status, setStatus] = useState<string | null>(null);
   const busy = useRef(false);
+  // duties already done from this browser, keyed by the match state they were done in: the match
+  // is polled every few seconds, so a stale copy must not trigger the same duty twice (a repeated
+  // applyMutation costs a 30 s KMS round trip and blocks the price pushes behind it)
+  const done = useRef(new Set<string>());
   const botRebalanceAt = useRef<number | null>(null);
 
   useEffect(() => {
@@ -158,9 +162,11 @@ export function useAutopilot(id: bigint | null, match: OnChainMatch | undefined,
         }
         // 2. keeper duties first: a due mutation or the bell must not wait behind a price push
         const duty = overdueDuty(match, now, timing.offsets, timing.grace);
-        if (duty && sessionClients()) {
+        const key = `${id}:${duty}:${match.status}:${match.mutationsRevealed}:${match.mutationsApplied}`;
+        if (duty && sessionClients() && !done.current.has(key)) {
           setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);
           await perform(id, duty, match);
+          done.current.add(key);
         }
         // 3. prices: a fresh round when the oracle is stale (Pyth first, bounded public fallback).
         //    Also while waiting for a rival, so the oracle has caught up with the market by the

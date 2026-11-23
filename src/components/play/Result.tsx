@@ -164,7 +164,8 @@ export function Result({
             {won && !match.forfeit && HAS_MINTER && <MintBasket matchId={matchId} />}
             <Verify matchId={matchId} />
             <Action label="Share on X" onClick={() => shareOnX(won, outcome.myScore)} />
-            <Action label={finalized ? "Rematch" : "Play again"} primary onClick={onRematch} />
+            {/* this browser finishes the match (settle + finalize): leaving before would stall it */}
+            <Action label={finalized ? "Rematch" : "Verdict in a few seconds…"} primary disabled={!finalized} onClick={onRematch} />
             <Link href="/menu" className="col-span-2 rounded-2xl border border-white/15 bg-white/5 py-3 text-center font-display font-bold uppercase tracking-wider transition hover:bg-white/10">
               Back to dashboard
             </Link>
@@ -178,7 +179,9 @@ export function Result({
             <PlayerCard player={me} />
             <div className="mt-3 flex items-end justify-between">
               <div>
-                <div className="font-display text-3xl font-bold" style={{ color: finalized ? tone : undefined }}>{pct(outcome.myScore)}</div>
+                <div className="font-display text-3xl font-bold" style={{ color: finalized ? tone : undefined }}>
+                  {finalized || local ? pct(outcome.myScore) : "…"}
+                </div>
                 <div className="text-xs text-white/50">
                   {!finalized ? "Verdict pending" : void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"} vs {rival.name}
                 </div>
@@ -254,11 +257,12 @@ function Verify({ matchId }: { matchId: bigint }) {
   );
 }
 
-function Action({ label, primary, onClick }: { label: string; primary?: boolean; onClick?: () => void }) {
+function Action({ label, primary, disabled, onClick }: { label: string; primary?: boolean; disabled?: boolean; onClick?: () => void }) {
   return (
     <button
       onClick={onClick}
-      className={`rounded-2xl py-3 font-display font-bold uppercase tracking-wider transition hover:brightness-110 ${
+      disabled={disabled}
+      className={`rounded-2xl py-3 font-display font-bold uppercase tracking-wider transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60 ${
         primary
           ? "bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] text-[#1a0612] shadow-[0_10px_30px_-10px_#ff3fb4]"
           : "border border-white/15 bg-white/5 hover:bg-white/10"
