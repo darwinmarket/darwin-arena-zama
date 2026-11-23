@@ -11,7 +11,7 @@ import { asset } from "../asset";
 import { ARENA_ASSETS } from "../assets";
 import type { OnChainMatch } from "./arena";
 import { friendlyError, mutationHandles, outcomeHandles } from "./arena";
-import { ADDRESSES, ASSET_ORDER, MatchStatus, PRICE_DECIMALS } from "./config";
+import { ADDRESSES, ASSET_ORDER, MatchStatus } from "./config";
 import { publicDecrypt } from "./fhe";
 import { practiceBot } from "./practiceBot";
 import { sessionClients, sessionWrite } from "./sessionKey";
@@ -51,12 +51,25 @@ async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null>
   if (!c) return null;
   const [, ts, last] = (await c.pub.readContract({ ...ORACLE, functionName: "latest" } as never)) as [bigint, bigint, readonly bigint[]];
   if (now - Number(ts) < PRICE_STALE) return null;
-  // Fallback prices from public market data, clamped to the oracle's +/-1 % bound per round
+  // Fallback prices move the oracle's last price by the market's *return* since that round
+  // (Binance now vs Binance at the round's second), never copy a market *level*: a source whose
+  // level differs (Binance GBPUSDT vs Pyth GBP/USD) would otherwise jump at every source switch,
+  // then walk back 1 % per round. Clamped to the oracle's +/-1 % bound per round.
   const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(BINANCE))}`;
   const rows = (await (await fetch(url)).json()) as { symbol: string; price: string }[];
   const by = new Map(rows.map((r) => [r.symbol, Number(r.price)]));
+  const then = await Promise.all(
+    BINANCE.map((sym) =>
+      fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=1s&startTime=${Number(ts) * 1000}&limit=1`)
+        .then((r) => r.json() as Promise<[number, string][]>)
+        .then((k) => Number(k[0]?.[1]))
+        .catch(() => NaN),
+    ),
+  );
   const fallback = ASSET_ORDER.map((_, i) => {
-    const p = BigInt(Math.round((by.get(BINANCE[i]) ?? 0) * 10 ** PRICE_DECIMALS));
+    const r = (by.get(BINANCE[i]) ?? NaN) / then[i];
+    const ratio = Number.isFinite(r) && r > 0 ? r : 1; // no market data: keep the last price
+    const p = BigInt(Math.round(Number(last[i]) * ratio));
     const lo = (last[i] * 9_901n) / 10_000n;
     const hi = (last[i] * 10_099n) / 10_000n;
     return p < lo ? lo : p > hi ? hi : p;
