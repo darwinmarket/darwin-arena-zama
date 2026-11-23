@@ -75,14 +75,15 @@ const TX_GAS_CAP = 16_000_000n;
 type WriteRequest = { address: Hex; abi: Abi; functionName: string; args?: readonly unknown[] };
 
 /**
- * Simulates, adds a 30 % gas margin (FHE transactions can run out of gas with the bare
- * estimate on Sepolia), sends and waits for the receipt.
+ * Estimates, doubles the gas limit (an FHE transaction can cost more when it lands than when it
+ * was estimated, e.g. the second basket also starts the duel), sends and waits for the receipt.
+ * Unused gas is not charged.
  */
 async function send(request: WriteRequest) {
   const account = getAccount(wagmiConfig).address;
   const client = getPublicClient(wagmiConfig) as unknown as Parameters<typeof estimateContractGas>[0];
   const estimate = await estimateContractGas(client, { ...request, account } as never);
-  const gas = (estimate * 13n) / 10n > TX_GAS_CAP ? TX_GAS_CAP : (estimate * 13n) / 10n;
+  const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
   const hash = await writeContract(wagmiConfig, { ...request, gas } as never);
   const receipt = await waitForTransactionReceipt(wagmiConfig, { hash });
   if (receipt.status !== "success") throw new Error(`transaction reverted: ${hash}`);

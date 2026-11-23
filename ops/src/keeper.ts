@@ -127,6 +127,7 @@ export class Keeper {
 
     if (status === Status.Settled) {
       const [o, sa, sb] = await this.arena.outcomeHandles(id);
+      if (/^0x0+$/.test(o)) return; // stale RPC view right after settle: retry next tick
       const { values, proof } = await publicDecrypt([o, sa, sb]);
       await send(this.arena, "finalize", id, values[0], values[1], values[2], proof);
       log("keeper", `match ${id}: finalized, outcome ${values[0]}`);

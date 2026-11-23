@@ -109,7 +109,8 @@ for (;;) {
   }
   if (status === Status.Live && !rebalanced && applied >= 1) {
     const block = await provider.getBlock("latest");
-    const pending = applied < 3 && Number(block!.timestamp) >= Number(m.startAt) + [60, 150, 240][applied];
+    // stay clear of the next mutation: the contract rejects a rebalance while one is due
+    const pending = applied < 3 && Number(block!.timestamp) >= Number(m.startAt) + [60, 150, 240][applied] - 30;
     if (!pending) {
       const frozen = Number(m.frozenAsset) !== 255 && Number(block!.timestamp) < Number(m.frozenUntil);
       if (!frozen) {
