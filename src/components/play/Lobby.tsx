@@ -1,12 +1,17 @@
 "use client";
 
-// Étape 1 : choisir sa table (mise), puis chercher un adversaire (mock : trouvé après 2,5 s).
+// Step 1: pick a table (stake), then sit down on chain. `joinTable` pulls the stake as an
+// encrypted cUSDCMock transfer and either opens a match or joins the waiting one. Opponent =
+// another player or the Darwin bot, which takes any seat left empty for a few seconds.
 import { useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { GiCrossedSwords, GiCrown, GiSprout } from "react-icons/gi";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel } from "@/components/ui";
-import { OPPONENT, STAKES } from "@/lib/mock";
+import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch } from "@/lib/chain/arena";
+import { MatchStatus } from "@/lib/chain/config";
+import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
+import { STAKES } from "@/lib/mock";
 import { useProfile } from "@/lib/store";
 
 const TABLES: Record<number, { name: string; tag: string; icon: IconType; color: string }> = {
@@ -15,31 +20,86 @@ const TABLES: Record<number, { name: string; tag: string; icon: IconType; color:
   20: { name: "High Rollers", tag: "Big stakes", icon: GiCrown, color: "#ffc861" },
 };
 
-export function Lobby({ onMatched }: { onMatched: (stake: number) => void }) {
+export function Lobby({
+  matchId,
+  match,
+  onJoined,
+  onMatched,
+  onCancelled,
+}: {
+  matchId?: bigint | null;
+  match?: OnChainMatch;
+  onJoined: (id: bigint) => void;
+  onMatched: (stake: number) => void;
+  onCancelled: () => void;
+}) {
   const { me } = useProfile();
-  const [stake, setStake] = useState(STAKES[1]);
-  const [searching, setSearching] = useState(false);
-  const [found, setFound] = useState(false);
+  const { address, isConnected, wrongChain, connect } = useWallet();
+  const [stake, setStake] = useState(match ? STAKES[match.table] : STAKES[1]);
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [countdown, setCountdown] = useState(3);
 
-  useEffect(() => {
-    if (!searching) return;
-    const tick = setInterval(() => setElapsed((e) => e + 1), 1000);
-    const t1 = setTimeout(() => setFound(true), 2500);
-    return () => {
-      clearInterval(tick);
-      clearTimeout(t1);
-    };
-  }, [searching]);
+  const status = match ? Number(match.status) : MatchStatus.None;
+  const searching = status === MatchStatus.Open || pending !== null;
+  const found = status === MatchStatus.Drafting || status === MatchStatus.Live;
+  const rivalAddress = match && address ? (match.players[0] === address ? match.players[1] : match.players[0]) : undefined;
+  const { data: rivalProfile } = useOnChainProfile(found ? rivalAddress : undefined);
+  const rival = rivalAddress ? toPlayer(rivalAddress, rivalProfile) : null;
 
-  // 3, 2, 1 avant le draft
+  useEffect(() => {
+    if (match) setStake(STAKES[match.table]);
+  }, [match]);
+
+  useEffect(() => {
+    if (status !== MatchStatus.Open) return;
+    const created = Number(match!.createdAt);
+    const tick = setInterval(() => setElapsed(Math.max(0, Math.floor(Date.now() / 1000) - created)), 1000);
+    return () => clearInterval(tick);
+  }, [status, match]);
+
+  // 3, 2, 1 before the draft
   useEffect(() => {
     if (!found) return;
     if (countdown === 0) return onMatched(stake);
     const t = setTimeout(() => setCountdown((c) => c - 1), 800);
     return () => clearTimeout(t);
   }, [found, countdown, stake, onMatched]);
+
+  const findMatch = async () => {
+    setError(null);
+    try {
+      if (!isConnected) {
+        setPending("Connecting wallet…");
+        await connect();
+      }
+      if (!address) return setPending(null);
+      if (!(await isOperator(address))) {
+        setPending("Allow the arena to escrow your cUSDC…");
+        await approveArena();
+      }
+      setPending("Taking a seat (encrypted stake transfer)…");
+      const id = await joinTable(STAKES.indexOf(stake));
+      onJoined(id);
+    } catch (e) {
+      setError((e as { shortMessage?: string; message?: string }).shortMessage ?? (e as Error).message);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const leave = async (id: bigint) => {
+    setPending("Leaving the table…");
+    try {
+      await cancelMatch(id);
+      onCancelled();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(null);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -74,10 +134,10 @@ export function Lobby({ onMatched }: { onMatched: (stake: number) => void }) {
                 </div>
                 <div className="mt-4 font-display text-sm font-semibold uppercase tracking-widest text-white/60">{t.name}</div>
                 <div className="font-display text-4xl font-bold">
-                  {s} <span className="text-lg text-white/50">USDC</span>
+                  {s} <span className="text-lg text-white/50">cUSDC</span>
                 </div>
                 <div className="mt-2 text-sm text-white/60">
-                  Winner takes <span className="font-bold text-white">{(s * 2 * 0.95).toFixed(2)} USDC</span>
+                  Winner takes <span className="font-bold text-white">{(s * 2 * 0.95).toFixed(2)} cUSDC</span>, paid as an encrypted transfer
                 </div>
               </button>
             );
@@ -90,7 +150,7 @@ export function Lobby({ onMatched }: { onMatched: (stake: number) => void }) {
         right={
           searching && !found ? (
             <span className="font-display text-sm text-white/60">
-              0:{String(elapsed).padStart(2, "0")}
+              {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
             </span>
           ) : null
         }
@@ -100,13 +160,14 @@ export function Lobby({ onMatched }: { onMatched: (stake: number) => void }) {
           <div className="arena-vs text-center font-display text-5xl font-bold italic">VS</div>
           {found ? (
             <div className="arena-pop">
-              <PlayerCard player={OPPONENT} mirrored />
+              {rival && <PlayerCard player={rival} mirrored />}
             </div>
           ) : (
             <Radar active={searching} />
           )}
         </div>
 
+        {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
         {found ? (
           <div className="mt-6 text-center font-display text-2xl font-bold uppercase tracking-widest">
             Draft starts in <span className="text-[#ffc861]">{countdown}</span>
@@ -114,19 +175,29 @@ export function Lobby({ onMatched }: { onMatched: (stake: number) => void }) {
         ) : (
           <div className="mt-6 flex gap-3">
             <button
-              disabled={searching}
-              onClick={() => setSearching(true)}
+              disabled={searching || wrongChain}
+              onClick={findMatch}
               className="flex-1 rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-xl font-bold uppercase tracking-wider text-[#1a0612] shadow-[0_10px_40px_-10px_#ff3fb4] transition hover:brightness-110 disabled:opacity-60"
             >
-              {searching ? "Searching…" : `Find a match for ${stake} USDC`}
+              {pending ?? (searching ? "Searching… (the Darwin bot steps in after a few seconds)" : `Find a match for ${stake} cUSDC`)}
             </button>
-            <button
-              disabled={searching}
-              className="rounded-2xl border border-white/15 bg-white/5 px-6 font-display font-bold uppercase tracking-wider transition hover:bg-white/10 disabled:opacity-50"
-              onClick={() => navigator.clipboard?.writeText(location.href)}
-            >
-              Invite a friend
-            </button>
+            {status === MatchStatus.Open && matchId ? (
+              <button
+                disabled={pending !== null}
+                className="rounded-2xl border border-white/15 bg-white/5 px-6 font-display font-bold uppercase tracking-wider transition hover:bg-white/10 disabled:opacity-50"
+                onClick={() => leave(matchId)}
+              >
+                Leave
+              </button>
+            ) : (
+              <button
+                disabled={searching}
+                className="rounded-2xl border border-white/15 bg-white/5 px-6 font-display font-bold uppercase tracking-wider transition hover:bg-white/10 disabled:opacity-50"
+                onClick={() => navigator.clipboard?.writeText(location.href)}
+              >
+                Invite a friend
+              </button>
+            )}
           </div>
         )}
       </Panel>
