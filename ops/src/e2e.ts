@@ -8,7 +8,7 @@
  * Sepolia: PLAYER_KEY must hold a little ETH.
  */
 import { HDNodeWallet, Wallet } from "ethers";
-import { ADDRESSES, NETWORK, contracts, log, provider } from "./env";
+import { ADDRESSES, NETWORK, contracts, log, provider, send } from "./env";
 import { encryptWeights, fhe } from "./fhe";
 import { Status } from "./keeper";
 
@@ -22,9 +22,9 @@ if (!playerKey) throw new Error("PLAYER_KEY required on sepolia");
 const raw = new Wallet(playerKey, provider);
 const player = raw;
 const me = raw.address;
-const { arena, token } = contracts(player);
+const { arena, token, faucet } = contracts(player);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const ASSETS = ["SOL", "JUP", "BONK", "WIF", "JTO", "PYTH"];
+const ASSETS = ["cWETH", "cWBTC", "cZAMA", "cXAUt", "cPENDLE", "ctGBP"];
 
 async function userDecrypt(handles: string[], contract: string): Promise<bigint[]> {
   const inst = await fhe();
@@ -52,7 +52,7 @@ async function userDecrypt(handles: string[], contract: string): Promise<bigint[
 async function balance(): Promise<number> {
   const h: string = await token.confidentialBalanceOf(me);
   if (/^0x0+$/.test(h)) return 0;
-  const [v] = await userDecrypt([h], ADDRESSES.ConfidentialUSDC);
+  const [v] = await userDecrypt([h], ADDRESSES.StakeToken);
   return Number(v) / 1e6;
 }
 
@@ -64,17 +64,24 @@ async function fastForward(seconds: number) {
 
 log("e2e", `player ${me} on ${NETWORK}`);
 try {
-  await (await token.faucet()).wait();
+  await send(faucet, "claim");
   log("e2e", "faucet claimed");
 } catch {
   log("e2e", "faucet on cooldown");
 }
-await (await token.setOperator(ADDRESSES.DarwinArena, Math.floor(Date.now() / 1000) + 86_400 * 30)).wait();
-await (await arena.setName("e2e.player")).wait();
+await send(token, "setOperator", ADDRESSES.DarwinArena, Math.floor(Date.now() / 1000) + 86_400 * 30);
+await send(arena, "setName", "e2e.player");
 log("e2e", `balance before: ${await balance()} cUSDC`);
 
-await (await arena.joinTable(1)).wait();
-const id: bigint = (await arena.historyOf(me)).at(-1);
+// Reuse my waiting match if a previous run left one open, otherwise sit down.
+let id: bigint = await arena.openMatchOfTable(1);
+if (id === 0n || (await arena.getMatch(id)).players[0] !== me) {
+  const receipt = await send(arena, "joinTable", 1);
+  const ev = receipt!.logs
+    .map((l: { topics: string[]; data: string }) => arena.interface.parseLog(l))
+    .find((e: { name: string } | null) => e?.name === "MatchCreated" || e?.name === "MatchJoined");
+  id = ev!.args.id as bigint;
+}
 log("e2e", `seated in match ${id}, waiting for an opponent`);
 for (;;) {
   const m = await arena.getMatch(id);
@@ -85,7 +92,7 @@ for (;;) {
 
 const basket = [10, 6, 4, 0, 0, 0]; // SOL 50 %, JUP 30 %, BONK 20 %
 const enc = await encryptWeights(ADDRESSES.DarwinArena, me, basket);
-await (await arena.submitBasket(id, enc.handles, enc.proof)).wait();
+await send(arena, "submitBasket", id, enc.handles, enc.proof);
 log("e2e", "encrypted basket submitted");
 
 let rebalanced = false;
@@ -108,7 +115,7 @@ for (;;) {
       if (!frozen) {
         const next = [0, 0, 10, 5, 5, 0]; // BONK 50 %, WIF 25 %, JTO 25 %
         const r = await encryptWeights(ADDRESSES.DarwinArena, me, next);
-        await (await arena.rebalance(id, r.handles, r.proof)).wait();
+        await send(arena, "rebalance", id, r.handles, r.proof);
         log("e2e", "rebalanced (encrypted)");
       }
       rebalanced = true;

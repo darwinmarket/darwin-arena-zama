@@ -23,11 +23,11 @@ import {
   type Fixture,
 } from "./helpers";
 
-const A = basket({ SOL: 10, JUP: 6, BONK: 4 });
-const B = basket({ BONK: 10, WIF: 6, SOL: 4 });
-const SOL_UP = [10_200, 10_000, 9_800, 10_000, 10_000, 10_000]; // favours A
-const BONK_UP = [9_900, 10_000, 10_400, 10_000, 10_000, 10_000]; // favours B
-const NEUTRAL = [5, 5, 5] as [number, number, number]; // mutations on PYTH, held by nobody
+const A = basket({ cWETH: 10, cWBTC: 6, cZAMA: 4 });
+const B = basket({ cZAMA: 10, cPENDLE: 6, cWETH: 4 });
+const ETH_UP = [10_200, 10_000, 9_800, 10_000, 10_000, 10_000]; // favours A
+const ZAMA_UP = [9_900, 10_000, 10_400, 10_000, 10_000, 10_000]; // favours B
+const NEUTRAL = [5, 5, 5] as [number, number, number]; // mutations on TGBP, held by nobody
 
 async function playOut(f: Fixture, id: bigint, moves: number[]) {
   await at(f, id, 30);
@@ -63,7 +63,7 @@ describe("DarwinArena: settlement", function () {
 
   it("winner takes 2 x stake x 95 %, the fee goes to the treasury, in the settle transaction", async function () {
     const id = await startDuel(f, A, B); // table 1 = 5 cUSDC
-    await playOut(f, id, SOL_UP);
+    await playOut(f, id, ETH_UP);
     await expect(f.arena.connect(f.carol).settle(id)).to.emit(f.arena, "MatchSettled");
     expect((await f.arena.getMatch(id)).status).to.eq(Status.Settled);
     expect(await balanceOf(f, f.alice)).to.eq(95n * USDC + 9_500_000n);
@@ -75,7 +75,7 @@ describe("DarwinArena: settlement", function () {
     const id = await startDuel(f, A, B);
     const model = new ScoreModel([A, B], BASE_PRICES);
     await at(f, id, 30);
-    model.accrue(await pushMoves(f, BONK_UP));
+    model.accrue(await pushMoves(f, ZAMA_UP));
     for (let k = 0; k < 3; k++) {
       await at(f, id, TIMING.mutationOffsets[k]);
       await revealAndApply(f, id);
@@ -107,7 +107,7 @@ describe("DarwinArena: settlement", function () {
 
   it("rejects a finalize with forged values or a missing proof", async function () {
     const id = await startDuel(f, A, B);
-    await playOut(f, id, SOL_UP);
+    await playOut(f, id, ETH_UP);
     await f.arena.settle(id);
     const [o, sa, sb] = await f.arena.outcomeHandles(id);
     const res = await fhevm.publicDecrypt([o, sa, sb]);
@@ -125,7 +125,7 @@ describe("DarwinArena: settlement", function () {
 
   it("an exact tie is a draw: both stakes refunded, no fee", async function () {
     const id = await startDuel(f, A, A);
-    await playOut(f, id, SOL_UP);
+    await playOut(f, id, ETH_UP);
     await f.arena.settle(id);
     expect((await finalize(f, id)).outcome).to.eq(Outcome.Draw);
     expect(await balanceOf(f, f.alice)).to.eq(100n * USDC);
@@ -136,10 +136,10 @@ describe("DarwinArena: settlement", function () {
 
   it("an invalid draft loses even with a better score (the flag stayed secret all duel)", async function () {
     const id = await seat(f);
-    const cheat = basket({ SOL: 20 }); // single leg: invalid, would win on SOL_UP
+    const cheat = basket({ cWETH: 20 }); // single leg: invalid, would win on ETH_UP
     await submit(f, id, f.alice, cheat);
     await submit(f, id, f.bob, B);
-    await playOut(f, id, SOL_UP);
+    await playOut(f, id, ETH_UP);
     await f.arena.settle(id);
     const r = await finalize(f, id);
     expect(r.outcome).to.eq(Outcome.BWins);
@@ -148,9 +148,9 @@ describe("DarwinArena: settlement", function () {
 
   it("two invalid drafts draw", async function () {
     const id = await seat(f);
-    await submit(f, id, f.alice, basket({ SOL: 20 }));
-    await submit(f, id, f.bob, basket({ BONK: 21 }));
-    await playOut(f, id, SOL_UP);
+    await submit(f, id, f.alice, basket({ cWETH: 20 }));
+    await submit(f, id, f.bob, basket({ cZAMA: 21 }));
+    await playOut(f, id, ETH_UP);
     await f.arena.settle(id);
     expect((await finalize(f, id)).outcome).to.eq(Outcome.Draw);
   });
@@ -161,13 +161,13 @@ describe("DarwinArena: settlement", function () {
     const g = fresh;
     await g.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], NEUTRAL);
     const until = (await time.latest()) + 3600;
-    await g.token.mint(g.alice.address, 100n * USDC);
+    await g.faucet.connect(g.alice).claim();
     await g.token.connect(g.alice).setOperator(g.arenaAddress, until);
     await g.token.connect(g.carol).setOperator(g.arenaAddress, until);
     const id = await seat(g, 1, g.alice, g.carol);
     await submit(g, id, g.alice, A);
     await submit(g, id, g.carol, B);
-    await playOut(g, id, BONK_UP);
+    await playOut(g, id, ZAMA_UP);
     await g.arena.settle(id);
     expect((await finalize(g, id)).outcome).to.eq(Outcome.Void);
     expect(await balanceOf(g, g.alice)).to.eq(100n * USDC);
@@ -181,7 +181,7 @@ describe("DarwinArena: settlement", function () {
     const g = await deployFixture({ fund: false });
     await g.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], NEUTRAL);
     const until = (await time.latest()) + 3600;
-    for (const p of [g.alice, g.bob]) await g.token.mint(p.address, 100n * USDC);
+    for (const p of [g.alice, g.bob]) await g.faucet.connect(p).claim();
     await g.token.connect(g.alice).setOperator(g.arenaAddress, until);
     // Bob never approves the arena: the ERC-7984 transfer reverts, so he cannot even sit down
     await g.arena.connect(g.alice).joinTable(1);
@@ -190,7 +190,7 @@ describe("DarwinArena: settlement", function () {
 
   it("settle and finalize are permissionless", async function () {
     const id = await startDuel(f, A, B);
-    await playOut(f, id, SOL_UP);
+    await playOut(f, id, ETH_UP);
     await f.arena.connect(f.carol).settle(id);
     const [o, sa, sb] = await f.arena.outcomeHandles(id);
     const res = await fhevm.publicDecrypt([o, sa, sb]);
@@ -202,8 +202,8 @@ describe("DarwinArena: settlement", function () {
 
   it("settlement prices come from the last round before the end, however late settle is called", async function () {
     const id = await startDuel(f, A, B);
-    await playOut(f, id, SOL_UP);
-    // a huge BONK pump after the bell must not count
+    await playOut(f, id, ETH_UP);
+    // a huge ZAMA pump after the bell must not count
     await time.increase(30);
     await pushMoves(f, [10_000, 10_000, 30_000, 10_000, 10_000, 10_000]);
     await f.arena.settle(id);
@@ -214,7 +214,7 @@ describe("DarwinArena: settlement", function () {
     for (let n = 0; n < 3; n++) {
       await pushMoves(f, [10_000, 10_000, 10_000, 10_000, 10_000, 10_000]); // reset to base prices
       const id = await startDuel(f, A, B);
-      await playOut(f, id, n < 2 ? SOL_UP : BONK_UP);
+      await playOut(f, id, n < 2 ? ETH_UP : ZAMA_UP);
       await f.arena.settle(id);
       await finalize(f, id);
     }
@@ -236,7 +236,7 @@ describe("DarwinArena: settlement", function () {
       const g = await deployFixture();
       await g.arena.forceMutations([Kind.Double, Kind.Double, Kind.Double], NEUTRAL);
       const id = await startDuel(g, A, B, table);
-      await playOut(g, id, SOL_UP);
+      await playOut(g, id, ETH_UP);
       await g.arena.settle(id);
       expect(await balanceOf(g, g.alice)).to.eq(100n * USDC - stake + (stake * 2n * 95n) / 100n);
       expect(await balanceOf(g, g.treasury)).to.eq((stake * 2n * 5n) / 100n);

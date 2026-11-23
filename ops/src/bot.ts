@@ -3,8 +3,8 @@
  * it joins open tables after a short delay, drafts an encrypted basket through the same
  * relayer flow as a human, and may spend one rebalance on the strongest asset of the duel.
  */
-import type { Contract } from "ethers";
-import { ADDRESSES, contracts, log, provider, wallet, walletAddress } from "./env";
+import type { Contract, NonceManager } from "ethers";
+import { ADDRESSES, contracts, log, managedWallet, provider, walletAddress, send } from "./env";
 import { encryptWeights } from "./fhe";
 import { Status, short } from "./keeper";
 
@@ -37,9 +37,12 @@ export class Bot {
   private readonly oracle: Contract;
   private readonly plans = new Map<bigint, number>(); // match id -> planned rebalance offset (s), 0 = none
   private offsets: number[] = [];
+  private readonly signer: NonceManager = managedWallet("bot");
+  /** match id -> time we joined it: RPC reads can lag, never join the same match twice. */
+  private readonly joined = new Map<bigint, number>();
 
   constructor() {
-    const c = contracts(wallet("bot"));
+    const c = contracts(this.signer);
     this.arena = c.arena;
     this.oracle = c.oracle;
   }
@@ -57,6 +60,7 @@ export class Bot {
       try {
         await this.play(id, now);
       } catch (e) {
+        this.signer.reset();
         log("bot", `match ${id}: ${short(e)}`);
       }
     }
@@ -67,11 +71,22 @@ export class Bot {
       const id: bigint = await this.arena.openMatchOfTable(table);
       if (id === 0n) continue;
       const m = await this.arena.getMatch(id);
-      if (m.players[0] === this.address || now - Number(m.createdAt) < JOIN_DELAY) continue;
+      if (m.players[0] === this.address || now - Number(m.createdAt) < JOIN_DELAY || this.joined.has(id)) continue;
       try {
-        await (await this.arena.joinTable(table)).wait();
+        this.joined.set(id, now);
+        const receipt = await send(this.arena, "joinTable", table);
+        const created = receipt.logs
+          .map((l: { topics: string[]; data: string }) => this.arena.interface.parseLog(l))
+          .find((e: { name: string } | null) => e?.name === "MatchCreated");
+        if (created) {
+          // the RPC view was stale and the seat was already taken: withdraw the match we opened
+          await send(this.arena, "cancel", created.args.id);
+          log("bot", `table ${table} was already filled, withdrew match ${created.args.id}`);
+          continue;
+        }
         log("bot", `joined match ${id} on table ${table}`);
       } catch (e) {
+        this.signer.reset();
         log("bot", `join ${id} failed: ${short(e)}`);
       }
     }
@@ -85,7 +100,7 @@ export class Bot {
     if (status === Status.Drafting && !m.submitted[side] && now <= Number(m.draftDeadline)) {
       const weights = randomBasket();
       const { handles, proof } = await encryptWeights(ADDRESSES.DarwinArena, this.address, weights);
-      await (await this.arena.submitBasket(id, handles, proof)).wait();
+      await send(this.arena, "submitBasket", id, handles, proof);
       log("bot", `match ${id}: encrypted basket submitted`);
       return;
     }
@@ -111,7 +126,7 @@ export class Bot {
     const returns = p0.map((p: bigint, i: number) => Number(p1[i] - p) / Number(p));
     const weights = momentumBasket(returns);
     const { handles, proof } = await encryptWeights(ADDRESSES.DarwinArena, this.address, weights);
-    await (await this.arena.rebalance(id, handles, proof)).wait();
+    await send(this.arena, "rebalance", id, handles, proof);
     this.plans.set(id, 0);
     log("bot", `match ${id}: rebalanced (encrypted)`);
   }
