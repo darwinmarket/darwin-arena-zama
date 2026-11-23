@@ -178,6 +178,7 @@ function waves(n: number): Scenario[][] {
     [r(0), r(0), r(0, true), r(1), r(1, true), r(1, true), r(2), r(2, true)],
     special,
   ];
+  if (process.env.SCENARIOS === "rebalance") return Array.from({ length: n }, () => [0, 1, 2, 0, 1, 2, 1, 2].map((t) => ({ ...r(t, true), rebalanceB: true })));
   while (plan.length < n) plan.push([r(0, true), r(1), r(1, true), r(2), r(2, true), r(0), r(1, true), r(2, true)]);
   return plan.slice(0, n);
 }
@@ -235,7 +236,7 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
   const t0 = Date.now();
   const res: Result = { wave, scenario: sc.name, table: sc.table, a: A.address, b: B.address, ok: false };
   try {
-    const [a0, b0] = await Promise.all([balanceOf(A), balanceOf(B)]);
+    const [a0, b0] = await Promise.all([settledBalance(A), settledBalance(B)]);
     // Seat A (opens) then B (joins), atomically per table so pairs never interleave
     const id = await withTableLock(sc.table, async () => {
       const ra = await send(A.arena, "joinTable", sc.table);
@@ -269,7 +270,8 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
         const now = Number((await provider.getBlock("latest"))!.timestamp);
         const start = Number(m.startAt);
         const applied = Number(m.mutationsApplied);
-        const inWindow = applied === 1 && now >= start + 75 && now <= start + 150 - 45;
+        // quiet windows between mutations (rebalances are refused while one is due)
+        const inWindow = (applied === 1 && now <= start + 150 - 35) || (applied === 2 && now <= start + 240 - 35);
         const frozen = Number(m.frozenAsset) !== 255 && now < Number(m.frozenUntil);
         if (inWindow && !frozen) {
           await Promise.all(
@@ -342,7 +344,7 @@ const plan = waves(WAVES);
 // Extra: an open match withdrawn before anyone joins must refund the stake.
 {
   const p = players[0];
-  const before = await balanceOf(p);
+  const before = await settledBalance(p);
   const r = await withTableLock(2, async () => {
     const receipt = await send(p.arena, "joinTable", 2);
     const id = eventId(p.arena, receipt, "MatchCreated")!;

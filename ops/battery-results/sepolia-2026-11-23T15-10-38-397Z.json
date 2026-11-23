@@ -1,0 +1,254 @@
+{
+  "summary": {
+    "network": "sepolia",
+    "arena": "0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB",
+    "stakeToken": "0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639",
+    "players": 16,
+    "duels": 9,
+    "pass": 8,
+    "fail": 1,
+    "outcomes": {
+      "DRAW": 0,
+      "A_WINS": 4,
+      "B_WINS": 4,
+      "VOID": 0
+    },
+    "mutations": {
+      "DOUBLE": 10,
+      "FREEZE": 4,
+      "SWAP": 10
+    },
+    "rebalances": 6,
+    "basketsMinted": 8,
+    "deployerEthSpent": "0.0",
+    "deployerEthLeft": "4.669973459771873915",
+    "finishedAt": "2026-11-23T15:10:38.397Z"
+  },
+  "results": [
+    {
+      "wave": 0,
+      "scenario": "open match cancelled -> refund",
+      "table": 2,
+      "id": "34",
+      "ok": false,
+      "deltaA": "+1000.00",
+      "expectedDeltaA": "+0.00"
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0 +rebalance",
+      "table": 0,
+      "a": "0xF0a80b3eecB70BA601Ac1508fF665cb8079A966B",
+      "b": "0x1a1f0928b148405bBF1721C2864142Be447C4146",
+      "ok": true,
+      "id": "37",
+      "outcome": "B_WINS",
+      "scoreA": 0.195535,
+      "scoreB": 0.335655,
+      "mutations": [
+        "SWAP cWETH",
+        "DOUBLE cXAUt",
+        "DOUBLE cWBTC"
+      ],
+      "rebalances": [
+        1,
+        1
+      ],
+      "deltaA": "-1.00",
+      "deltaB": "+0.90",
+      "expectedDeltaA": "-1.00",
+      "expectedDeltaB": "+0.90",
+      "basketMinted": true,
+      "seconds": 446
+    },
+    {
+      "wave": 1,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0xc2217551A758a0a205246a1b3eF9Eb5e07b57CB5",
+      "b": "0xf5BD662D5488be6395452E625e069809cB958A08",
+      "ok": true,
+      "id": "36",
+      "outcome": "B_WINS",
+      "scoreA": 0.175635,
+      "scoreB": 0.20112,
+      "mutations": [
+        "FREEZE cWBTC",
+        "DOUBLE cZAMA",
+        "DOUBLE cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 470
+    },
+    {
+      "wave": 1,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0x0Db7b904C8825FD521FBaCE2DD96Dd4f6DFD9faE",
+      "b": "0x36cbfC18718c729232A2151E385DFaE72b83ba60",
+      "ok": true,
+      "id": "38",
+      "outcome": "A_WINS",
+      "scoreA": 0.24566,
+      "scoreB": 0.16226,
+      "mutations": [
+        "SWAP cXAUt",
+        "DOUBLE cWETH",
+        "FREEZE cZAMA"
+      ],
+      "rebalances": [
+        1,
+        1
+      ],
+      "deltaA": "+18.00",
+      "deltaB": "-20.00",
+      "expectedDeltaA": "+18.00",
+      "expectedDeltaB": "-20.00",
+      "basketMinted": true,
+      "seconds": 673
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0 +rebalance",
+      "table": 0,
+      "a": "0xBFBe50685054807f9140526459b24Bd9690b83c1",
+      "b": "0x766332C07A26Fa539a1497122173037C6a5F7384",
+      "ok": true,
+      "id": "40",
+      "outcome": "A_WINS",
+      "scoreA": 0.215115,
+      "scoreB": 0.121765,
+      "mutations": [
+        "FREEZE cWETH",
+        "SWAP cXAUt",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        1,
+        1
+      ],
+      "deltaA": "+0.90",
+      "deltaB": "-1.00",
+      "expectedDeltaA": "+0.90",
+      "expectedDeltaB": "-1.00",
+      "basketMinted": true,
+      "seconds": 673
+    },
+    {
+      "wave": 1,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0xbf5d557f6B24D6989B7B8b32e6dFA72a4931E677",
+      "b": "0x7B19B6Ce3c43248A64C0C9E54AB4b117b4697432",
+      "ok": true,
+      "id": "41",
+      "outcome": "B_WINS",
+      "scoreA": 0.36165,
+      "scoreB": 0.60171,
+      "mutations": [
+        "DOUBLE cWBTC",
+        "SWAP cWETH",
+        "SWAP cZAMA"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-5.00",
+      "deltaB": "+4.50",
+      "expectedDeltaA": "-5.00",
+      "expectedDeltaB": "+4.50",
+      "basketMinted": true,
+      "seconds": 673
+    },
+    {
+      "wave": 1,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0x2b9BF3073557d9C1E6ea9Ce8305a76560bF94A4d",
+      "b": "0x52e27b7320a6Cb9872ce6bAc957c774135cEAfca",
+      "ok": true,
+      "id": "35",
+      "outcome": "B_WINS",
+      "scoreA": 0.007525,
+      "scoreB": 0.225105,
+      "mutations": [
+        "SWAP cZAMA",
+        "SWAP cWBTC",
+        "DOUBLE cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-20.00",
+      "deltaB": "+18.00",
+      "expectedDeltaA": "-20.00",
+      "expectedDeltaB": "+18.00",
+      "basketMinted": true,
+      "seconds": 470
+    },
+    {
+      "wave": 1,
+      "scenario": "random t1 +rebalance",
+      "table": 1,
+      "a": "0x1410091c1Cf757F4e9eB3A3B1EAc5e523C27D049",
+      "b": "0xCc80369F56aAa42c20CD2Ea68aCecD5670DEacD5",
+      "ok": true,
+      "id": "39",
+      "outcome": "A_WINS",
+      "scoreA": 0.246775,
+      "scoreB": 0.1211,
+      "mutations": [
+        "DOUBLE cWETH",
+        "SWAP ctGBP",
+        "SWAP ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+4.50",
+      "deltaB": "-5.00",
+      "expectedDeltaA": "+4.50",
+      "expectedDeltaB": "-5.00",
+      "basketMinted": true,
+      "seconds": 673
+    },
+    {
+      "wave": 1,
+      "scenario": "random t2 +rebalance",
+      "table": 2,
+      "a": "0x1B6bB70F49E9597991EAfd303f3a1A43E90BDFD7",
+      "b": "0x9F82Ae61fF2722e509F30240647105C210B82403",
+      "ok": true,
+      "id": "42",
+      "outcome": "A_WINS",
+      "scoreA": 0.44221,
+      "scoreB": 0.0979,
+      "mutations": [
+        "SWAP cXAUt",
+        "FREEZE cXAUt",
+        "DOUBLE cWETH"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+18.00",
+      "deltaB": "-20.00",
+      "expectedDeltaA": "+18.00",
+      "expectedDeltaB": "-20.00",
+      "basketMinted": true,
+      "seconds": 650
+    }
+  ]
+}
