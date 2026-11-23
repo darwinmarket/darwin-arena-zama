@@ -65,6 +65,18 @@ function makePlayers(n: number): Player[] {
   });
 }
 
+/** Balance once the RPC view has settled: the handle must be identical on two reads 8 s apart. */
+async function settledBalance(p: Player): Promise<bigint> {
+  let prev: string = await p.token.confidentialBalanceOf(p.address);
+  for (let i = 0; i < 5; i++) {
+    await sleep(8000);
+    const h: string = await p.token.confidentialBalanceOf(p.address);
+    if (h === prev) break;
+    prev = h;
+  }
+  return balanceOf(p);
+}
+
 async function balanceOf(p: Player): Promise<bigint> {
   const h: string = await p.token.confidentialBalanceOf(p.address);
   if (/^0x0+$/.test(h)) return 0n;
@@ -280,7 +292,7 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
     res.mutations = Array.from({ length: Number(m.mutationsApplied) }, (_, k) => `${KINDS[Number(m.mutationKinds[k])]} ${ASSETS[Number(m.mutationAssets[k])]}`);
     res.rebalances = [Number(m.rebalances[0]), Number(m.rebalances[1])];
 
-    const [a1, b1] = await Promise.all([balanceOf(A), balanceOf(B)]);
+    const [a1, b1] = await Promise.all([settledBalance(A), settledBalance(B)]);
     const S = STAKES[sc.table];
     const win = (S * 2n * 95n) / 100n - S;
     const [ea, eb] =
@@ -327,7 +339,7 @@ const plan = waves(WAVES);
     await send(p.arena, "cancel", id);
     return id;
   });
-  const after = await balanceOf(p);
+  const after = await settledBalance(p);
   results.push({ wave: 0, scenario: "open match cancelled -> refund", table: 2, id: r.toString(), ok: after === before, deltaA: fmt(after - before), expectedDeltaA: "+0.00" });
   log("battery", `w0 #${r} cancel: ${after === before ? "PASS" : "FAIL"}`);
 }
