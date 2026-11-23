@@ -1,10 +1,11 @@
 // Local JSON-RPC proxy that signs with a test key, so a headless browser can play on Sepolia:
-// KEY_FILE=~/.config/zama/player.key node e2e/signer-proxy.mjs  (listens on :8546)
+// KEY_FILE=~/.config/zama/player.key node e2e/signer-proxy.mjs  (PORT, default 8547)
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 const require = createRequire(new URL("../ops/package.json", import.meta.url));
 const { Wallet, JsonRpcProvider, Transaction } = require("ethers");
+const PORT = Number(process.env.PORT ?? 8547);
 const UP = process.env.UPSTREAM ?? "https://ethereum-sepolia-rpc.publicnode.com";
 const provider = new JsonRpcProvider(UP, 11155111, { staticNetwork: true, cacheTimeout: -1, batchMaxCount: 1 });
 const key = readFileSync(process.env.KEY_FILE, "utf8").trim();
@@ -34,6 +35,8 @@ http.createServer((req, res) => {
   req.on("end", async () => {
     res.setHeader("access-control-allow-origin", "*");
     res.setHeader("access-control-allow-headers", "content-type");
+    // Chrome Private Network Access: a public https page may call this localhost proxy
+    res.setHeader("access-control-allow-private-network", "true");
     if (req.method === "OPTIONS") return res.end();
     const msg = JSON.parse(body || "{}");
     try {
@@ -42,4 +45,4 @@ http.createServer((req, res) => {
       res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: e.code === "CALL_EXCEPTION" ? 3 : -32000, message: e.shortMessage ?? e.message, data: e.data } }));
     }
   });
-}).listen(8546, () => console.log("signer proxy on :8546 for", wallet.address));
+}).listen(PORT, "127.0.0.1", () => console.log(`signer proxy on 127.0.0.1:${PORT} for`, wallet.address));
