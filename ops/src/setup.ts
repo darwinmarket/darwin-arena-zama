@@ -5,7 +5,7 @@
  *  - mints cUSDC to the bot, approves the arena as operator, names the bot.
  */
 import { formatEther, parseEther } from "ethers";
-import { ADDRESSES, NETWORK, contracts, log, provider, wallet, walletAddress } from "./env";
+import { ADDRESSES, NETWORK, contracts, log, provider, wallet, walletAddress, send } from "./env";
 import { fetchPrices } from "./prices";
 
 const GAS_TARGET = parseEther(process.env.GAS_TARGET ?? (NETWORK === "sepolia" ? "0.4" : "10"));
@@ -28,19 +28,19 @@ for (const [name, addr] of [
 }
 
 if (!(await oracle.isUpdater(keeper))) {
-  await (await oracle.setUpdater(keeper, true)).wait();
+  await send(oracle, "setUpdater", keeper, true);
   log("setup", "keeper authorised on the oracle");
 }
 const { prices, source } = await fetchPrices();
-await (await oracle.pushPrices(prices)).wait();
+await send(oracle, "pushPrices", prices);
 log("setup", `first price round pushed (${source})`);
 
-await (await token.mint(bot, BOT_CUSDC)).wait();
+await send(token, "mint", bot, BOT_CUSDC);
 log("setup", "minted 10,000 cUSDC to the bot");
 
 const botSigner = wallet("bot");
 const { token: botToken, arena: botArena } = contracts(botSigner);
 const until = Math.floor(Date.now() / 1000) + 365 * 24 * 3600;
-await (await botToken.setOperator(ADDRESSES.DarwinArena, until)).wait();
-await (await botArena.setName("Darwin Bot")).wait();
+await send(botToken, "setOperator", ADDRESSES.DarwinArena, until);
+await send(botArena, "setName", "Darwin Bot");
 log("setup", "bot approved the arena and is named 'Darwin Bot'");
