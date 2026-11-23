@@ -534,7 +534,8 @@ function ScoreChart({
   const H = 220;
   const PAD = 8;
   const vals = history.flatMap((p) => [p.my, p.opp]).filter((v) => Number.isFinite(v));
-  const ext = Math.max(1, ...vals.map(Math.abs)) * 1.15;
+  // zoom on the actual moves: a five-minute duel often stays within a tenth of a percent
+  const ext = Math.max(0.05, ...vals.map(Math.abs)) * 1.25;
   const x = (t: number) => (t / DUEL_SECONDS) * W;
   const y = (v: number) => H / 2 - (v / ext) * (H / 2 - PAD);
   const path = (k: "my" | "opp") => history.filter((p) => Number.isFinite(p[k])).map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${y(p[k]).toFixed(1)}`).join(" ");
