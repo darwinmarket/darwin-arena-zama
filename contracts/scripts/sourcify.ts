@@ -35,7 +35,14 @@ async function main() {
     // hardhat-deploy stores the artifact name in `contractName` only for aliased deployments
     const contractName =
       name === "cWBTC" || name === "cPENDLE" ? "ConfidentialTokenWrapper" : name.endsWith("Underlying") ? "MintableERC20Mock" : name;
-    const { file, info } = findSource(contractName);
+    let found: { file: string; info: BuildInfo };
+    try {
+      found = findSource(contractName);
+    } catch {
+      console.log(name.padEnd(20), "skipped (no longer in the sources)");
+      continue;
+    }
+    const { file, info } = found;
     const body = {
       stdJsonInput: info.input,
       compilerVersion: info.solcLongVersion,
