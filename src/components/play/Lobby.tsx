@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { GiCrossedSwords, GiCrown, GiSprout } from "react-icons/gi";
+import { HandleEditor } from "@/components/HandleEditor";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel } from "@/components/ui";
 import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
@@ -34,8 +35,12 @@ export function Lobby({
   onMatched: (stake: number) => void;
   onCancelled: () => void;
 }) {
-  const { me } = useProfile();
+  const { me, profile } = useProfile();
   const { address, isConnected, wrongChain, connect } = useWallet();
+  // first game without a handle: ask for one (once per wallet; skippable)
+  const [askHandle, setAskHandle] = useState(false);
+  const skipKey = address ? `darwin-arena:handle-skipped:${address}` : "";
+  const needsHandle = isConnected && !!address && profile !== null && !profile?.name && typeof window !== "undefined" && !localStorage.getItem(skipKey);
   const [stake, setStake] = useState(match ? STAKES[match.table] : STAKES[1]);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -68,8 +73,9 @@ export function Lobby({
     return () => clearTimeout(t);
   }, [found, countdown, stake, onMatched]);
 
-  const findMatch = async () => {
+  const findMatch = async (opts?: { skipHandle?: boolean }) => {
     setError(null);
+    if (needsHandle && !opts?.skipHandle) return setAskHandle(true);
     try {
       if (!isConnected) {
         setPending("Connecting wallet…");
@@ -206,7 +212,7 @@ export function Lobby({
           <div className="mt-6 flex gap-3">
             <button
               disabled={searching || wrongChain}
-              onClick={findMatch}
+              onClick={() => findMatch()}
               className="flex-1 rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-xl font-bold uppercase tracking-wider text-[#1a0612] shadow-[0_10px_40px_-10px_#ff3fb4] transition hover:brightness-110 disabled:opacity-60"
             >
               {pending ?? (searching ? "Waiting for a rival… or play the practice bot" : `Find a match for ${stake} cUSDC`)}
@@ -231,6 +237,37 @@ export function Lobby({
           </div>
         )}
       </Panel>
+
+      {askHandle && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setAskHandle(false)}>
+          <div
+            className="arena-pop w-full max-w-lg rounded-3xl border border-[#2de2ff]/40 bg-[#120a24] p-6 shadow-[0_0_60px_-15px_#2de2ff]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="font-display text-xs font-bold uppercase tracking-[0.3em] text-[#2de2ff]">Before your first duel</div>
+            <h2 className="mt-1 font-display text-3xl font-bold uppercase">Pick your handle</h2>
+            <p className="mb-5 mt-2 text-sm text-white/60">
+              Your rival, the leaderboard and your share cards show it instead of your address. You can change it any time in your profile.
+            </p>
+            <HandleEditor
+              onSaved={() => {
+                setAskHandle(false);
+                void findMatch({ skipHandle: true });
+              }}
+            />
+            <button
+              onClick={() => {
+                localStorage.setItem(skipKey, "1");
+                setAskHandle(false);
+                void findMatch({ skipHandle: true });
+              }}
+              className="mt-4 w-full text-center text-sm text-white/50 underline-offset-4 hover:text-white/80 hover:underline"
+            >
+              Skip, play as {me.name}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

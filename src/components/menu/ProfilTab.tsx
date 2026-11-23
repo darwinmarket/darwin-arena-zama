@@ -5,6 +5,7 @@
 // Banners : clic = équipe la bannière, appliquée immédiatement partout.
 import { useState } from "react";
 import { BadgeEmblem, BADGE_ART, RankEmblem, rarityColor, rarityLabel } from "@/components/game/emblems";
+import { HandleEditor } from "@/components/HandleEditor";
 import { PlayerCard, bannerCss } from "@/components/PlayerCard";
 import { Panel, ProgressBar, Tabs, Tooltip } from "@/components/ui";
 import { BADGES, BANNERS } from "@/lib/mock";
@@ -14,7 +15,7 @@ const COLLECTION_TABS = ["Badges", "Banners"] as const;
 const PAGE_SIZE = 8; // 4 colonnes x 2 rangées
 
 export function ProfilTab() {
-  const { me, setBanner, setShowcaseSlot } = useProfile();
+  const { me, address, setBanner, setShowcaseSlot } = useProfile();
   const [collection, setCollection] = useState<(typeof COLLECTION_TABS)[number]>("Badges");
   const [slot, setSlot] = useState<number | null>(null);
   const [page, setPage] = useState(0);
@@ -25,6 +26,12 @@ export function ProfilTab() {
       <div className="grid gap-5 md:grid-cols-[1fr_1.4fr]">
         <Panel title="Your profil">
           <PlayerCard player={me} />
+          {address && (
+            <div className="mt-4">
+              <div className="mb-2 font-display text-xs font-bold uppercase tracking-widest text-white/50">Handle</div>
+              <HandleEditor compact />
+            </div>
+          )}
         </Panel>
 
         <Panel title="Custom">
