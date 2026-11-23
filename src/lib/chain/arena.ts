@@ -2,7 +2,7 @@
 import { getAccount, getPublicClient, readContract, signTypedData, waitForTransactionReceipt, writeContract } from "@wagmi/core";
 import { estimateContractGas } from "viem/actions";
 import { parseEventLogs, type Abi, type Hex } from "viem";
-import { ArenaFaucetAbi, ArenaPriceOracleAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
+import { ArenaFaucetAbi, ArenaPriceOracleAbi, BasketMinterAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
 import { ADDRESSES } from "./config";
 import { encryptBasket, publicDecrypt, type Eip712 } from "./fhe";
 import { wagmiConfig } from "./wagmi";
@@ -133,6 +133,18 @@ export async function finalize(id: bigint) {
   const { values, proof } = await publicDecrypt([o, a, b]);
   return send({ ...arena, functionName: "finalize", args: [id, Number(values[0]), Number(values[1]), Number(values[2]), proof] });
 }
+
+// ---------------------------------------------------------------- basket minting
+
+const minterContract = ADDRESSES.BasketMinter ? ({ address: ADDRESSES.BasketMinter, abi: BasketMinterAbi } as const) : null;
+export const HAS_MINTER = minterContract !== null;
+export const isBasketMinted = (id: bigint) =>
+  minterContract ? readContract(wagmiConfig, { ...minterContract, functionName: "minted", args: [id] }) : Promise.resolve(false);
+/** Winner only: one encrypted confidential transfer per token, amounts derived from the encrypted weights. */
+export const mintBasket = (id: bigint) => {
+  if (!minterContract) throw new Error("basket minting is not available on this network");
+  return send({ ...minterContract, functionName: "mintBasket", args: [id] });
+};
 
 /** EIP-712 signer for the decryption session. */
 export const signDecryptSession = (typed: Eip712) =>
