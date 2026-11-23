@@ -12,6 +12,7 @@ Built on the **Zama Protocol (FHEVM)** for the Zama Developer Program, Season 5:
 Everything that would break the game if it were public is encrypted: baskets, rebalances, scores,
 upcoming mutations, stakes and balances.
 
+- **Play**: https://darwin-arena-zama.vercel.app (Sepolia)
 - **Network**: Ethereum Sepolia (Zama Protocol testnet)
 - **Stakes**: Zama's own `cUSDCMock` (ERC-7984), resolved and validated through Zama's Wrappers Registry
 - **Front**: Next.js 15 + wagmi/viem + Zama relayer SDK
@@ -51,7 +52,7 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
 
 ## How to play (judges)
 
-1. Open the app, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
+1. Open https://darwin-arena-zama.vercel.app, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
 2. Click **+100 cUSDC**: the faucet mints USDCMock and wraps it into Zama's cUSDCMock for you. Click
    the locked balance to decrypt it locally (one EIP-712 signature per day).
 3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Find a match**. The first time, approve the arena
