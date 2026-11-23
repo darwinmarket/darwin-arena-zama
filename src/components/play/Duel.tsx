@@ -211,11 +211,20 @@ export function Duel({
     setHistory((h) => (h[h.length - 1].t >= elapsed ? h : [...h, { t: elapsed, my, opp: NaN }]));
   }, [elapsed, my]);
 
+  // when each rebalance was first seen (the feed must not follow the clock)
+  const rebalanceSeen = useRef<{ me: number[]; rival: number[] }>({ me: [], rival: [] });
+  while (rebalanceSeen.current.me.length < myRebalances) rebalanceSeen.current.me.push(elapsed);
+  while (rebalanceSeen.current.rival.length < rivalRebalances) rebalanceSeen.current.rival.push(elapsed);
+
   const feed: FeedItem[] = useMemo(() => {
     const items: FeedItem[] = [{ t: 0, text: "Duel started: both baskets are encrypted on chain", tone: "info" }];
     mutations.forEach((m) => m.fired && items.push({ t: m.at, text: m.label, tone: "mutation" }));
-    if (myRebalances) items.push({ t: elapsed, text: `You rebalanced (${myRebalances}/${MAX_REBALANCES}), new weights encrypted`, tone: "me" });
-    if (rivalRebalances) items.push({ t: elapsed, text: `${rival.name} rebalanced ${rivalRebalances}x: you cannot see what changed`, tone: "info" });
+    rebalanceSeen.current.me.forEach((t, i) =>
+      items.push({ t, text: `You rebalanced (${i + 1}/${MAX_REBALANCES}), new weights encrypted`, tone: "me" }),
+    );
+    rebalanceSeen.current.rival.forEach((t) =>
+      items.push({ t, text: `${rival.name} rebalanced: you cannot see what changed`, tone: "info" }),
+    );
     if (lead) items.push({ t: mutations[applied - 1]?.at ?? 0, text: lead === "me" ? "Beacon: you lead" : lead === "rival" ? `Beacon: ${rival.name} leads` : "Beacon: dead even", tone: "info" });
     if (mutationResolving && left > 0)
       items.push({ t: offsets[applied], text: `Mutation ${applied + 1}/3 is due: decrypting it on chain…`, tone: "mutation" });
