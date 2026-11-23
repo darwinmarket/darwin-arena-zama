@@ -23,10 +23,11 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB`](https://sepolia.etherscan.io/address/0x39F04427085651Cbd4dC902F0b6C127B0A1e19dB) | the game |
-| `ArenaPriceOracle` | [`0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765`](https://sepolia.etherscan.io/address/0xb0965E3Bedd48A53C8FC01b1cf115BA29B560765) | round-based price feed |
+| `DarwinArena` | [`0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07`](https://sepolia.etherscan.io/address/0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07) | the game |
+| `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
+| Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
 | `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
-| `BasketMinter` | [`0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390`](https://sepolia.etherscan.io/address/0xaaD3453DB23C7Cc7c0f953EFB6d21369DD6FC390) | winners mint their basket as confidential tokens |
+| `BasketMinter` | [`0xf698bd2292cef07c06083BE267F4Ae64EcE45cD3`](https://sepolia.etherscan.io/address/0xf698bd2292cef07c06083BE267F4Ae64EcE45cD3) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -130,7 +131,9 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
 - **Prices** (every round is tagged with its source, shown in the duel):
   1. **Pyth, trustless (primary)**: anyone can call `ArenaPriceOracle.pushPyth(updateData)`. The
      signed Hermes update is posted to Pyth's Sepolia contract (`0xDd24…bd21`, Wormhole-verified)
-     and the six fresh Pyth prices become the round. The players' browsers do it themselves when
+     and every asset with a fresh Pyth price takes it (`pythMask` records which). Assets whose
+     feed is not covered by the API plan (today ZAMA, XAUT, PENDLE, GBP) take the caller's
+     fallback price under the public bounds below. The players' browsers do it themselves when
      prices are stale; the Pyth API key stays on the server (`/api/pyth`, `PYTH_API_KEY`), and the
      route cannot forge prices because the Pyth contract verifies the signatures.
   2. **Keeper (optional)**: the ops keeper posts Pyth updates too, or market-data rounds as an
@@ -189,7 +192,7 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
 ### Tests
 
 ```bash
-cd contracts && npm install && npx hardhat test     # 86 passing
+cd contracts && npm install && npx hardhat test     # 97 passing
 ```
 
 Suites: lobby, encrypted draft validity matrix and ACL isolation, homomorphic scoring, leader
