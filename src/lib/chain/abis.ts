@@ -57,7 +57,7 @@ export const DarwinArenaAbi = [
           },
           {
             "internalType": "uint32",
-            "name": "revealLead",
+            "name": "gridSeconds",
             "type": "uint32"
           }
         ],
@@ -122,6 +122,17 @@ export const DarwinArenaAbi = [
       }
     ],
     "name": "DuelNotOver",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "id",
+        "type": "uint256"
+      }
+    ],
+    "name": "DuelNotStarted",
     "type": "error"
   },
   {
@@ -1334,6 +1345,19 @@ export const DarwinArenaAbi = [
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "gridSeconds",
+    "outputs": [
+      {
+        "internalType": "uint32",
+        "name": "",
+        "type": "uint32"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",
@@ -1577,32 +1601,6 @@ export const DarwinArenaAbi = [
   {
     "inputs": [],
     "name": "renounceOwnership",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "revealLead",
-    "outputs": [
-      {
-        "internalType": "uint32",
-        "name": "",
-        "type": "uint32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "id",
-        "type": "uint256"
-      }
-    ],
-    "name": "revealMutation",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"

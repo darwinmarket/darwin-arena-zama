@@ -36,7 +36,7 @@ export const outcomeHandles = (id: bigint) =>
 export const mutationOffsets = () => readContract(wagmiConfig, { ...arena, functionName: "mutationOffsets" });
 export const freezeSeconds = () => readContract(wagmiConfig, { ...arena, functionName: "freezeSeconds" });
 export const settleGrace = () => readContract(wagmiConfig, { ...arena, functionName: "settleGrace" });
-export const revealLead = () => readContract(wagmiConfig, { ...arena, functionName: "revealLead" });
+export const gridSeconds = () => readContract(wagmiConfig, { ...arena, functionName: "gridSeconds" });
 export const balanceHandle = (holder: Hex) =>
   readContract(wagmiConfig, { ...token, functionName: "confidentialBalanceOf", args: [holder] });
 export const isOperator = (holder: Hex) =>
@@ -60,6 +60,7 @@ const FRIENDLY: Record<string, string> = {
   DraftClosed: "The draft is over",
   DraftStillOpen: "The draft is still open",
   MutationPending: "A mutation is resolving on chain, try again in a few seconds",
+  DuelNotStarted: "Still on the starting grid: rebalances open at the green light",
   MutationNotDue: "The next mutation is not due yet",
   NothingToApply: "No mutation to apply",
   NoRebalanceLeft: "No rebalance left",
@@ -147,7 +148,6 @@ export async function rebalance(id: bigint, user: Hex, weights: number[]) {
 
 // Permissionless lifecycle steps: the keeper normally runs them, the front can too.
 export const claimDraftTimeout = (id: bigint) => send({ ...arena, functionName: "claimDraftTimeout", args: [id] });
-export const revealMutation = (id: bigint) => send({ ...arena, functionName: "revealMutation", args: [id] });
 export async function applyMutation(id: bigint, k: number) {
   const [kind, asset] = await mutationHandles(id, k);
   const { values, proof } = await publicDecrypt([kind, asset]);

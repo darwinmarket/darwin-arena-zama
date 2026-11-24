@@ -91,7 +91,7 @@ async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null>
 }
 
 /** The next overdue duty for this match, if any. */
-export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number, lead = 0): string | null {
+export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number): string | null {
   const s = Number(m.status);
   const g = AUTOPILOT_GRACE;
   if (s === MatchStatus.Drafting && now > Number(m.draftDeadline) + g) return "claimDraftTimeout";
@@ -99,10 +99,9 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
     const start = Number(m.startAt);
     const revealed = Number(m.mutationsRevealed);
     const applied = Number(m.mutationsApplied);
-    // a mutation is revealed `lead` seconds ahead (the KMS decrypts it meanwhile) and applied at
-    // its time, with the decryption already in hand
+    // all three mutations are publicly decryptable from the lock (the KMS works during the grid):
+    // each one is applied at its time, with the decryption already in hand
     if (applied < revealed && now >= start + offsets[applied] + g) return "applyMutation";
-    if (revealed < 3 && now >= start + offsets[revealed] - lead + g) return "revealMutation";
     const end = Number(m.endAt);
     if (now >= end + g && (applied === 3 || now > end + settleGrace)) return "settle";
   }
@@ -111,7 +110,6 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
 }
 
 const DUTY_LABEL: Record<string, string> = {
-  revealMutation: "Announcing the next mutation…",
   applyMutation: "Mutation fires…",
   settle: "Bell: encrypted comparison + payout…",
   finalize: "KMS decrypting the verdict…",
@@ -141,7 +139,7 @@ async function perform(id: bigint, duty: string, m: OnChainMatch) {
 export function useAutopilot(
   id: bigint | null,
   match: OnChainMatch | undefined,
-  timing?: { offsets: number[]; grace: number; lead: number },
+  timing?: { offsets: number[]; grace: number; grid: number },
 ) {
   const [status, setStatus] = useState<string | null>(null);
   const busy = useRef(false);
@@ -168,10 +166,10 @@ export function useAutopilot(
             await bot.submit(id);
           } else if (s === MatchStatus.Live && Number(match.rebalances[botSide]) === 0) {
             const start = Number(match.startAt);
-            botRebalanceAt.current ??= Math.random() < 0.6 ? start + timing.offsets[0] + 30 + Math.floor(Math.random() * 30) : 0;
-            const applied = Number(match.mutationsApplied);
-            const quiet = applied >= 1 && applied < 3 && now < start + timing.offsets[applied] - 35;
-            if (botRebalanceAt.current && now >= botRebalanceAt.current && quiet) {
+            // once, early in the race, after seeing the announced mutations (well before the bell)
+            botRebalanceAt.current ??= Math.random() < 0.6 ? start + 3 + Math.floor(Math.random() * 15) : 0;
+            const beforeBell = now < Number(match.endAt) - 20;
+            if (botRebalanceAt.current && now >= botRebalanceAt.current && beforeBell) {
               setStatus("Practice bot rebalances (encrypted)…");
               await bot.rebalance(id);
               botRebalanceAt.current = 0;
@@ -185,7 +183,7 @@ export function useAutopilot(
             .then(([kind, asset]) => publicDecrypt([kind, asset]))
             .catch(() => {});
         }
-        const duty = overdueDuty(match, now, timing.offsets, timing.grace, timing.lead);
+        const duty = overdueDuty(match, now, timing.offsets, timing.grace);
         const key = `${id}:${duty}:${match.status}:${match.mutationsRevealed}:${match.mutationsApplied}`;
         if (duty && sessionClients() && !done.current.has(key)) {
           setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);

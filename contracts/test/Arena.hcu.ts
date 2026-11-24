@@ -69,7 +69,6 @@ describe("DarwinArena: HCU budget (worst cases)", function () {
     await at(f, id, 30);
     await pushMoves(f, ALL_MOVE);
     await at(f, id, TIMING.mutationOffsets[0]);
-    await f.arena.revealMutation(id);
     await revealAndApplyMeasured(f, id, "applyMutation (FREEZE + leader beacon)");
 
     await at(f, id, 75);
@@ -86,7 +85,6 @@ describe("DarwinArena: HCU budget (worst cases)", function () {
     await at(f, id, 200);
     await pushMoves(f, ALL_MOVE);
     await at(f, id, TIMING.mutationOffsets[2]);
-    await f.arena.revealMutation(id);
     await revealAndApplyMeasured(f, id, "applyMutation (split checkpoint)");
 
     await at(f, id, 255);

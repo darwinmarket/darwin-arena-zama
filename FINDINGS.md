@@ -97,3 +97,16 @@ match. Outcomes: 12 A wins, 16 B wins, 4 draws, 1 void; 87 mutations (35 DOUBLE,
 dedicated rebalance wave above). Deployer balance after all runs: 4.66 SepETH.
 
 Raw results: `ops/battery-results/`.
+
+## F29: a one minute race on Sepolia (contract v7)
+
+Sepolia mines a block every 12 s and the KMS needs about 30 s for a public decryption, so a
+mutation revealed at its time landed 45 s+ late, and the v6 telegraph (reveal 40 s ahead) cannot
+fit a mutation at 0:15. v7 draws the three mutations at the join (encrypted), makes all of them
+publicly decryptable in the transaction that locks the second basket, and starts the clock after a
+15 s starting grid: the KMS works during the grid, the mutations are announced together early in
+the race and applied at 0:20 / 0:35 / 0:50 (the score is checkpointed at the scheduled time, so a
+late apply stays exact). Scores count from the green light (grid price moves skipped), and a
+rebalance is no longer locked while a due mutation waits for its proof: with a mutation every
+15 s that lock closed most of the race. The pending mutation then counts from the rebalance
+checkpoint, the same shift for both players.

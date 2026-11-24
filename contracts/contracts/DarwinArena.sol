@@ -76,10 +76,11 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         uint32 freezeSeconds;
         uint32 settleGrace;
         uint32[3] mutationOffsets;
-        /// @dev How long before its scheduled time a mutation can be revealed. The KMS needs about
-        ///      half a minute to publicly decrypt it, so revealing it ahead lets it fire on time;
-        ///      both players see it coming at the same moment (a telegraphed event).
-        uint32 revealLead;
+        /// @dev Starting grid: the duel clock starts this long after the second basket is locked.
+        ///      The three mutations are made publicly decryptable at the lock, and the KMS needs
+        ///      about half a minute, so the grid lets them be known (telegraphed to both players at
+        ///      the same moment) before the first one is due.
+        uint32 gridSeconds;
     }
 
     /// @notice Public part of a match.
@@ -149,7 +150,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     uint32 public immutable duelSeconds;
     uint32 public immutable freezeSeconds;
     uint32 public immutable settleGrace;
-    uint32 public immutable revealLead;
+    uint32 public immutable gridSeconds;
     uint32 private immutable _offset0;
     uint32 private immutable _offset1;
     uint32 private immutable _offset2;
@@ -181,6 +182,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     error NothingToReveal(uint256 id);
     error NothingToApply(uint256 id);
     error MutationsPending(uint256 id);
+    error DuelNotStarted(uint256 id);
     error NameTooLong();
 
     event MatchCreated(uint256 indexed id, uint8 indexed table, address indexed playerA);
@@ -214,9 +216,6 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
             timing_.draftSeconds == 0 ||
             timing_.freezeSeconds == 0 ||
             o[0] == 0 ||
-            timing_.revealLead > o[0] ||
-            o[0] + timing_.revealLead > o[1] ||
-            o[1] + timing_.revealLead > o[2] ||
             o[0] >= o[1] ||
             o[1] >= o[2] ||
             o[2] >= timing_.duelSeconds ||
@@ -231,7 +230,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         duelSeconds = timing_.duelSeconds;
         freezeSeconds = timing_.freezeSeconds;
         settleGrace = timing_.settleGrace;
-        revealLead = timing_.revealLead;
+        gridSeconds = timing_.gridSeconds;
         _offset0 = o[0];
         _offset1 = o[1];
         _offset2 = o[2];
@@ -361,13 +360,12 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         Match storage m = _matches[id];
         if (m.status != Status.Live) revert WrongStatus(id, m.status);
         if (block.timestamp >= m.endAt) revert DuelOver(id);
+        if (block.timestamp < m.startAt) revert DuelNotStarted(id);
         uint8 side = _sideOf(m, id, msg.sender);
         if (m.rebalances[side] >= MAX_REBALANCES) revert NoRebalanceLeft(id);
-        uint8 next = m.mutationsApplied;
-        if (next < MUTATION_COUNT && block.timestamp >= m.startAt + mutationOffset(next)) {
-            revert MutationPending(id, next);
-        }
-
+        // A due mutation may still be waiting for its KMS proof: the rebalance checkpoints to now
+        // anyway, so that mutation counts from this checkpoint instead of its scheduled time. The
+        // shift is the same for both players and lasts at most a block or two.
         _checkpoint(id, oracle.latestRoundId());
 
         Sealed storage s = _sealed[id];
@@ -382,23 +380,9 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         emit Rebalanced(id, msg.sender, m.rebalances[side]);
     }
 
-    /// @notice `revealLead` seconds before a mutation's time, makes its encrypted kind and asset
-    ///         publicly decryptable (both players learn it together). Anyone can call it.
-    function revealMutation(uint256 id) external {
-        Match storage m = _matches[id];
-        if (m.status != Status.Live) revert WrongStatus(id, m.status);
-        uint8 k = m.mutationsRevealed;
-        if (k >= MUTATION_COUNT) revert NothingToReveal(id);
-        if (block.timestamp + revealLead < m.startAt + mutationOffset(k)) revert MutationNotDue(id, k);
-        Sealed storage s = _sealed[id];
-        FHE.makePubliclyDecryptable(s.mutationKinds[k]);
-        FHE.makePubliclyDecryptable(s.mutationAssets[k]);
-        m.mutationsRevealed = k + 1;
-        emit MutationRevealed(id, k, FHE.toBytes32(s.mutationKinds[k]), FHE.toBytes32(s.mutationAssets[k]));
-    }
-
     /// @notice Applies a revealed mutation, given its public decryption and the KMS proof.
-    ///         The score is checkpointed at the mutation's scheduled time first.
+    ///         The score is checkpointed at the mutation's scheduled time first (or stays at a later
+    ///         rebalance checkpoint).
     function applyMutation(uint256 id, uint16 kind, uint16 asset, bytes calldata proof) external {
         Match storage m = _matches[id];
         if (m.status != Status.Live) revert WrongStatus(id, m.status);
@@ -615,8 +599,8 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         Match storage m = _matches[id];
         Sealed storage s = _sealed[id];
         m.status = Status.Live;
-        m.startAt = uint64(block.timestamp);
-        m.endAt = uint64(block.timestamp) + duelSeconds;
+        m.startAt = uint64(block.timestamp) + gridSeconds;
+        m.endAt = m.startAt + duelSeconds;
         uint256 roundId = oracle.latestRoundId();
         m.startRoundId = roundId;
         m.lastRoundId = roundId;
@@ -625,6 +609,14 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
             euint32 zero = FHE.asEuint32(0);
             _storeScore(s, side, zero, zero, m.players[side]);
         }
+        // The mutations were drawn at the join, before either basket existed. Both baskets are now
+        // locked, so all three become publicly decryptable at once: the KMS works during the grid.
+        for (uint8 k; k < MUTATION_COUNT; ++k) {
+            FHE.makePubliclyDecryptable(s.mutationKinds[k]);
+            FHE.makePubliclyDecryptable(s.mutationAssets[k]);
+            emit MutationRevealed(id, k, FHE.toBytes32(s.mutationKinds[k]), FHE.toBytes32(s.mutationAssets[k]));
+        }
+        m.mutationsRevealed = MUTATION_COUNT;
         emit DuelStarted(id, m.startAt, m.endAt, roundId);
     }
 
@@ -633,6 +625,9 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     ///      exactly nothing over its freeze window, whenever the checkpoint is triggered.
     function _checkpoint(uint256 id, uint256 roundId) private {
         Match storage m = _matches[id];
+        // Scores count from the green light: price moves during the grid are skipped.
+        uint256 base = oracle.roundAtOrBefore(m.startAt);
+        if (base > m.lastRoundId) m.lastRoundId = base;
         if (roundId <= m.lastRoundId) return;
         if (m.frozenAsset != NO_ASSET) {
             (uint64 t, ) = oracle.getRound(roundId);

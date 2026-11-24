@@ -61,7 +61,7 @@ export function RaceDuel({
   const diff = beaconDiff(lead);
 
   const [count, setCount] = useState(3);
-  const state = useRef<RaceState>({ phase: "intro", t: 0, total: duration || 300, diff: 0, flash: null });
+  const state = useRef<RaceState>({ phase: "intro", t: 0, total: duration || 60, diff: 0, flash: null });
   const [banner, setBanner] = useState<RaceMutation | null>(null);
   const [telemetry, setTelemetry] = useState(false);
 
@@ -70,7 +70,7 @@ export function RaceDuel({
   }, [phase]);
   useEffect(() => {
     state.current.diff = diff;
-    state.current.total = duration || 300;
+    state.current.total = duration || 60;
   }, [diff, duration]);
 
   // Entrance: the 3 2 1 only plays if the race really just started
@@ -81,8 +81,10 @@ export function RaceDuel({
     }
     if (phase === "grid") {
       if (!startAt) return;
-      const fresh = Date.now() / 1000 - startAt < 4;
-      const id = setTimeout(() => setPhase(fresh ? "countdown" : "race"), 1300);
+      // the chain starts the clock after a starting grid: wait on it, then 3 2 1 lands on the green light
+      const toGo = startAt - Date.now() / 1000;
+      const fresh = toGo > -4;
+      const id = setTimeout(() => setPhase(fresh ? "countdown" : "race"), fresh ? Math.max(1300, (toGo - 3) * 1000) : 1300);
       return () => clearTimeout(id);
     }
     if (phase === "countdown") {
@@ -102,7 +104,7 @@ export function RaceDuel({
   // Smooth clock for the scene, set on the on-chain start time
   useEffect(() => {
     let raf = 0;
-    const total = duration || 300;
+    const total = duration || 60;
     const loop = () => {
       state.current.t = startAt ? Math.max(0, Math.min(total, Date.now() / 1000 - startAt)) : 0;
       raf = requestAnimationFrame(loop);
@@ -127,11 +129,11 @@ export function RaceDuel({
   const over = phase === "done" || left === 0;
   const rebalancesLeft = MAX_REBALANCES - d.myRebalances;
   const hint = d.queued
-    ? `Queued: sent the moment mutation ${d.applied + 1} lands`
+    ? "Queued: sent at the green light"
     : rebalancesLeft <= 0
       ? "No rebalance left: ride it out"
       : d.pendingMutation
-        ? "A mutation is firing: prepare now, sent as soon as it lands"
+        ? "On the grid: prepare now, sent at the green light"
         : next?.announced
           ? `${next.label} in ${fmtClock(Math.max(0, startAt + next.at - now))}: move before it fires`
           : `Window open ${fmtClock(d.windowLeft)}`;
@@ -166,10 +168,11 @@ export function RaceDuel({
 
       {banner && <MutationBanner m={banner} kicker="Mutation fired on chain" />}
       {phase === "countdown" && <StartLights count={count} />}
+      {phase === "grid" && startAt > now && <GridBoard toGo={startAt - now} mutations={mutations} />}
 
       {/* ===== Bottom: progress, baskets, rebalance ===== */}
       <div className={`absolute inset-x-0 bottom-0 px-4 pb-5 transition-all duration-700 sm:px-6 ${phase === "intro" || phase === "grid" ? "translate-y-8 opacity-0" : ""}`}>
-        <RaceTrack t={Math.floor(elapsed)} total={duration || 300} diff={diff} mutations={track} />
+        <RaceTrack t={Math.floor(elapsed)} total={duration || 60} diff={diff} mutations={track} />
         <div className="mx-auto mt-2 flex max-w-3xl flex-wrap items-center justify-center gap-x-4 gap-y-1 text-center font-display text-[11px] font-semibold tracking-wide">
           {d.feed[0] && <span className="truncate text-white/70">{d.feed[0].text}</span>}
           {autopilot && <span className="truncate text-[#2de2ff]">{autopilot}</span>}
@@ -276,6 +279,32 @@ function EncryptedStrip({ name, moves, frozen, doubled }: { name: string; moves:
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+/** On the starting grid: the KMS decrypts the three mutations drawn at the join, for both players. */
+function GridBoard({ toGo, mutations }: { toGo: number; mutations: { at: number; label: string; announced?: boolean; fired: boolean }[] }) {
+  const known = mutations.some((m) => m.announced || m.fired);
+  return (
+    <div className="pointer-events-none absolute inset-0 grid place-items-center px-4">
+      <div className={`${GLASS} arena-pop relative flex max-w-md flex-col items-center gap-3 rounded-2xl px-6 py-5 text-center`}>
+        <Corners color="#ffc861" />
+        <span className="font-display text-xs font-bold uppercase tracking-[0.3em] text-[#ffc861]">Starting grid</span>
+        <span className="font-display text-5xl font-bold italic leading-none">{Math.ceil(toGo)}s</span>
+        <span className="text-sm text-white/60">
+          {known ? "Pit board decrypted for both drivers:" : "Both baskets are locked and encrypted. The Zama KMS is decrypting the three mutations for both drivers…"}
+        </span>
+        {known && (
+          <ul className="space-y-1 font-display text-sm font-semibold">
+            {mutations.map((m) => (
+              <li key={m.at}>
+                <span className="text-[#ffc861]">{fmtClock(m.at)}</span> {m.label}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

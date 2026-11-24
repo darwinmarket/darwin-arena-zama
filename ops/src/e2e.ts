@@ -110,9 +110,9 @@ for (;;) {
   }
   if (status === Status.Live && !rebalanced && applied >= 1) {
     const block = await provider.getBlock("latest");
-    // stay clear of the next mutation: the contract rejects a rebalance while one is due
-    const pending = applied < 3 && Number(block!.timestamp) >= Number(m.startAt) + [60, 150, 240][applied] - 30;
-    if (!pending) {
+    // rebalances open at the green light and must land before the bell
+    const open = Number(block!.timestamp) >= Number(m.startAt) && Number(block!.timestamp) < Number(m.endAt) - 15;
+    if (open) {
       const frozen = Number(m.frozenAsset) !== 255 && Number(block!.timestamp) < Number(m.frozenUntil);
       if (!frozen) {
         const next = [0, 0, 10, 5, 5, 0]; // BONK 50 %, WIF 25 %, JTO 25 %

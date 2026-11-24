@@ -23,11 +23,11 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07`](https://sepolia.etherscan.io/address/0xfa195bcAA5C9C08AeFC0F436E3a3243143920F07) | the game |
+| `DarwinArena` | [`0xB3e76FDEd8D0fFC9AD9941a78383e3a7443788B5`](https://sepolia.etherscan.io/address/0xB3e76FDEd8D0fFC9AD9941a78383e3a7443788B5) | the game |
 | `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
 | Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
 | `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
-| `BasketMinter` | [`0xf698bd2292cef07c06083BE267F4Ae64EcE45cD3`](https://sepolia.etherscan.io/address/0xf698bd2292cef07c06083BE267F4Ae64EcE45cD3) | winners mint their basket as confidential tokens |
+| `BasketMinter` | [`0x85c2e73A823c082e8f73781EaD60b46CAb167cC4`](https://sepolia.etherscan.io/address/0x85c2e73A823c082e8f73781EaD60b46CAb167cC4) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -61,8 +61,10 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
 3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Find a match**. The first time, approve the arena
    as ERC-7984 operator. If no human joins within a few seconds, the **Darwin bot** takes the seat.
 4. **Draft** (90 s): pick 3 to 5 tokens, weights in 5 % steps summing to 100 %, **Encrypt & lock**.
-5. **Duel** (5 min): your score is computed live; the rival's stays *Encrypted*. Mutations fire at
-   1:00, 2:30 and 4:00 (shown as `?` until then). Rebalance up to twice.
+5. **Race** (1 min, after a 15 s starting grid): your score is computed live; the rival's stays
+   *Encrypted*. The three mutations were drawn encrypted when the match was made and become
+   publicly decryptable when both baskets lock: the Zama KMS decrypts them during the grid, they
+   are announced to both drivers at once and fire at 0:20, 0:35 and 0:50. Rebalance up to twice.
 6. **Result**: the pot was already paid by encrypted transfers at the bell; the outcome and scores
    are publicly decrypted by the KMS and verified on chain, then ranks update. Winners can
    **Mint this basket** to receive it as real confidential tokens.

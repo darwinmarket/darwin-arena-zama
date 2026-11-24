@@ -14,6 +14,7 @@ import {
   at,
   basket,
   deployFixture,
+  encryptBasket,
   pushMoves,
   rebalance,
   revealAndApply,
@@ -111,57 +112,60 @@ describe("DarwinArena: duel", function () {
   });
 
   describe("mutations", function () {
-    it("are revealed revealLead seconds ahead and only applied at their time", async function () {
+    it("are all decryptable from the lock, during the grid, and only applied at their time", async function () {
       const id = await startDuel(f, A, B);
-      const due = TIMING.mutationOffsets[0];
-      await at(f, id, due - TIMING.revealLead - 2);
-      await expect(f.arena.revealMutation(id)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");
-      await at(f, id, due - TIMING.revealLead);
-      await expect(f.arena.revealMutation(id)).to.emit(f.arena, "MutationRevealed");
+      const m0 = await f.arena.getMatch(id);
+      expect(m0.mutationsRevealed).to.eq(3);
+      expect(m0.startAt - BigInt(await time.latest())).to.be.closeTo(BigInt(TIMING.gridSeconds), 1n);
+      for (let k = 0; k < 3; k++) {
+        const [kh, ah] = await f.arena.mutationHandles(id, k);
+        const r = await fhevm.publicDecrypt([kh, ah]);
+        expect(Number(r.clearValues[kh])).to.be.within(0, 2);
+      }
       const [kindH, assetH] = await f.arena.mutationHandles(id, 0);
       const res = await fhevm.publicDecrypt([kindH, assetH]);
       const kind = res.clearValues[kindH] as bigint;
       const asset = res.clearValues[assetH] as bigint;
       // known ahead, but not applied before its time
       await expect(f.arena.applyMutation(id, kind, asset, res.decryptionProof)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");
-      // a player can still rebalance between the announcement and the mutation
+      // a player can rebalance once the race is on, between the announcement and the mutation
+      await at(f, id, 1);
       await rebalance(f, id, f.alice, B);
-      await at(f, id, due);
-      await expect(f.arena.applyMutation(id, kind, asset, res.decryptionProof)).to.emit(f.arena, "MutationApplied");
-    });
-
-    it("are hidden until due, then revealed with a verifiable KMS proof", async function () {
-      const id = await startDuel(f, A, B);
-      await expect(f.arena.revealMutation(id)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");
-      await expect(f.arena.applyMutation(id, 0, 0, "0x")).to.be.revertedWithCustomError(f.arena, "NothingToApply");
       await at(f, id, TIMING.mutationOffsets[0]);
-      await expect(f.arena.revealMutation(id)).to.emit(f.arena, "MutationRevealed");
-      const { kind, asset } = await revealApplyRevealed(f, id);
-      expect(kind).to.be.within(0, 2);
-      expect(asset).to.be.within(0, 5);
+      await expect(f.arena.applyMutation(id, kind, asset, res.decryptionProof)).to.emit(f.arena, "MutationApplied");
       const m = await f.arena.getMatch(id);
       expect(m.mutationsApplied).to.eq(1);
       expect(m.mutationKinds[0]).to.eq(kind);
       expect(m.mutationAssets[0]).to.eq(asset);
     });
 
+    it("skip price moves made on the grid: scores count from the green light", async function () {
+      const id = await startDuel(f, A, B);
+      await pushMoves(f, [11_000, 10_000, 10_000, 10_000, 10_000, 10_000]); // +10 % WETH, on the grid
+      await at(f, id, 5);
+      await pushMoves(f, [11_000, 10_000, 10_000, 10_000, 10_000, 10_000]); // flat since the start
+      await at(f, id, 10);
+      await rebalance(f, id, f.alice, A); // checkpoint
+      const sa = await scoreOf(f, id, f.alice);
+      expect(sa.pos).to.eq(0n);
+      expect(sa.neg).to.eq(0n);
+    });
+
+    it("no rebalance on the grid, before the green light", async function () {
+      const id = await startDuel(f, A, B);
+      const { handles, proof } = await encryptBasket(f, f.alice, B);
+      await expect(f.arena.connect(f.alice).rebalance(id, handles, proof)).to.be.revertedWithCustomError(f.arena, "DuelNotStarted");
+    });
+
     it("cannot be applied with forged values", async function () {
       await f.arena.forceMutations([Kind.Double, Kind.Freeze, Kind.Swap], [WETH, WBTC, ZAMA]);
       const id = await startDuel(f, A, B);
       await at(f, id, TIMING.mutationOffsets[0]);
-      await f.arena.revealMutation(id);
       const [kh, ah] = await f.arena.mutationHandles(id, 0);
       const res = await fhevm.publicDecrypt([kh, ah]);
       // claim a SWAP on PENDLE instead of the committed DOUBLE on WETH
       await expect(f.arena.applyMutation(id, Kind.Swap, PENDLE, res.decryptionProof)).to.be.reverted;
       await f.arena.applyMutation(id, Kind.Double, WETH, res.decryptionProof);
-    });
-
-    it("are revealed strictly in order", async function () {
-      const id = await startDuel(f, A, B);
-      await at(f, id, TIMING.mutationOffsets[0]);
-      await f.arena.revealMutation(id);
-      await expect(f.arena.revealMutation(id)).to.be.revertedWithCustomError(f.arena, "MutationNotDue");
     });
 
     it("random draws stay within bounds across many matches", async function () {
@@ -268,6 +272,7 @@ describe("DarwinArena: duel", function () {
 
     it("an invalid rebalance silently keeps the previous basket", async function () {
       const id = await startDuel(f, A, B);
+      await at(f, id, 1); // past the grid
       await rebalance(f, id, f.alice, basket({ cWETH: 20 })); // 1 leg: invalid
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(A);
       expect((await f.arena.getMatch(id)).rebalances[0]).to.eq(1); // still consumed
@@ -275,6 +280,7 @@ describe("DarwinArena: duel", function () {
 
     it("are limited to two per player", async function () {
       const id = await startDuel(f, A, B);
+      await at(f, id, 1); // past the grid
       await rebalance(f, id, f.alice, B);
       await rebalance(f, id, f.alice, A);
       await expect(rebalance(f, id, f.alice, B)).to.be.revertedWithCustomError(f.arena, "NoRebalanceLeft");
@@ -295,16 +301,18 @@ describe("DarwinArena: duel", function () {
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(ok);
     });
 
-    it("are locked while a due mutation has not been applied", async function () {
+    it("still go through while a due mutation waits for its KMS proof", async function () {
       const id = await startDuel(f, A, B);
       await at(f, id, TIMING.mutationOffsets[0]);
-      await expect(rebalance(f, id, f.alice, B)).to.be.revertedWithCustomError(f.arena, "MutationPending");
-      await revealAndApply(f, id);
       await rebalance(f, id, f.alice, B);
+      await revealAndApply(f, id);
+      expect((await f.arena.getMatch(id)).mutationsApplied).to.eq(1);
+      expect(await weightsOf(f, id, f.alice)).to.not.deep.eq(A);
     });
 
     it("are only for players, and only during the duel", async function () {
       const id = await startDuel(f, A, B);
+      await at(f, id, 1); // past the grid
       await expect(rebalance(f, id, f.carol, B)).to.be.revertedWithCustomError(f.arena, "NotPlayer");
       for (let k = 0; k < 3; k++) {
         await at(f, id, TIMING.mutationOffsets[k]);
