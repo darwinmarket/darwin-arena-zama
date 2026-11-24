@@ -131,16 +131,12 @@ export class Keeper {
       const start = Number(m.startAt);
       const revealed = Number(m.mutationsRevealed);
       const applied = Number(m.mutationsApplied);
-      if (applied < revealed) {
+      // all three mutations are publicly decryptable from the lock: apply each one at its time
+      if (applied < revealed && now >= start + this.offsets[applied]) {
         const [kindH, assetH] = await this.arena.mutationHandles(id, applied);
         const { values, proof } = await publicDecrypt([kindH, assetH]);
         await send(this.arena, "applyMutation", id, values[0], values[1], proof);
         log("keeper", `match ${id}: mutation ${applied} applied (kind ${values[0]}, asset ${values[1]})`);
-        return;
-      }
-      if (revealed < 3 && now >= start + this.offsets[revealed]) {
-        await send(this.arena, "revealMutation", id);
-        log("keeper", `match ${id}: mutation ${revealed} revealed`);
         return;
       }
       const end = Number(m.endAt);
