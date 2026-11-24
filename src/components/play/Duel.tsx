@@ -1,19 +1,17 @@
 "use client";
 
-// Step 3: the live duel.
-// HUD: both players, your live score (decrypted locally), the rival's score stays ENCRYPTED, the
-// clock, and a tug-of-war driven by the public "who leads" beacon decrypted at each mutation.
-// The chart is your score; mutations appear on the timeline as "?" until they fire on chain.
-// Your basket is decrypted from the chain (it changes on SWAP or rebalance); the rival's never is.
+// Step 3, the live duel: its state and the shared pieces (the screen itself is the race,
+// components/race/RaceDuel.tsx).
+// Your live score is decrypted locally, the rival's stays ENCRYPTED; the public "who leads" beacon
+// is decrypted at each mutation. Mutations are encrypted until announced (revealLead seconds ahead),
+// then fire at their time. Your basket is decrypted from the chain (it changes on SWAP or
+// rebalance); the rival's never is.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { GiChemicalDrop, GiPadlock, GiScales, GiSnowflake1, GiCycle } from "react-icons/gi";
+import { GiChemicalDrop, GiPadlock, GiSnowflake1, GiCycle } from "react-icons/gi";
 import type { IconType } from "react-icons";
-import { Avatar } from "@/components/PlayerCard";
-import { GameTimer, TimeDrain, fmtClock } from "@/components/game/GameTimer";
-import { RankEmblem } from "@/components/game/emblems";
+import { fmtClock } from "@/components/game/GameTimer";
 import { TokenCoin } from "@/components/game/TokenCoin";
-import { Panel, pct } from "@/components/ui";
 import { leadHandle, mutationHandles, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR } from "@/lib/chain/config";
 import { publicDecrypt } from "@/lib/chain/fhe";
@@ -29,16 +27,16 @@ import {
   useRoundPrices,
   useWallet,
 } from "@/lib/chain/hooks";
-import { ASSETS, MAX_REBALANCES } from "@/lib/mock";
+import { MAX_REBALANCES } from "@/lib/mock";
 import { useProfile } from "@/lib/store";
 import { TOKENS } from "@/lib/tokens";
-import type { BasketLeg, Mutation, MutationKind, Player } from "@/lib/types";
+import type { BasketLeg, Mutation, MutationKind } from "@/lib/types";
 import { toWeights } from "./Draft";
 
-const ME_COLOR = "#2de2ff";
-const OPP_COLOR = "#ff3fb4";
+export const ME_COLOR = "#2de2ff";
+export const OPP_COLOR = "#ff3fb4";
 
-const MUTATION_ART: Record<MutationKind, { icon: IconType; color: string; title: string }> = {
+export const MUTATION_ART: Record<MutationKind, { icon: IconType; color: string; title: string }> = {
   DOUBLE: { icon: GiChemicalDrop, color: "#ffc861", title: "Double weight" },
   FREEZE: { icon: GiSnowflake1, color: "#7fe9ff", title: "Freeze" },
   SWAP: { icon: GiCycle, color: "#c07bff", title: "Swap" },
@@ -50,32 +48,31 @@ export interface DuelOutcome {
   myBasket: BasketLeg[];
 }
 
-interface FeedItem {
+export interface FeedItem {
   t: number;
   text: string;
   tone: "info" | "mutation" | "me";
 }
 
-type Lead = "me" | "rival" | "even" | null;
+export type Lead = "me" | "rival" | "even" | null;
 
 /** Six on-chain weights (units of 5 %) -> legs in percent. */
-const toLegs = (w: number[]): BasketLeg[] =>
+export const toLegs = (w: number[]): BasketLeg[] =>
   ASSET_ORDER.map((symbol, i) => ({ symbol, weight: w[i] * 5 })).filter((l) => l.weight > 0);
 
 const MUTATION_LABEL = (kind: MutationKind, symbol: string, freeze: number) =>
   kind === "DOUBLE" ? `${symbol} weight x2` : kind === "FREEZE" ? `${symbol} frozen for ${freeze}s` : `Players swap their ${symbol} weights`;
 
-export function Duel({
+/** Everything the live duel screen needs, read from the match on chain and decrypted locally. */
+export function useLiveDuel({
   matchId,
   match,
   basket,
-  stake,
   onEnd,
 }: {
   matchId: bigint;
   match: OnChainMatch;
   basket: BasketLeg[];
-  stake: number;
   onEnd: (o: DuelOutcome) => void;
 }) {
   const { me } = useProfile();
@@ -339,200 +336,45 @@ export function Duel({
     void sendRebalance(legs);
   }, [queued, pendingMutation, rebalancing, left]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
-    <div className="space-y-5">
-      {/* ================= HUD ================= */}
-      <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#120a24]/90 p-5 pb-6 backdrop-blur-xl">
-        <div className="grid items-center gap-4 md:grid-cols-[1fr_auto_1fr]">
-          <Fighter player={me} total={my} color={ME_COLOR} leading={lead === "me"} />
-          <div className="flex flex-col items-center gap-2">
-            <GameTimer left={left} total={duration} label={left > 0 ? "Duel ends in" : "Settling on chain"} />
-            <span className="rounded-full border border-[#ffc861]/40 bg-[#ffc861]/10 px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-[#ffc861]">
-              Pot {(stake * 2 * 0.95).toFixed(2)} cUSDC
-            </span>
-            {next && left > 0 && <NextMutation next={next} inSeconds={Math.max(0, startAt + next.at - now)} />}
-          </div>
-          <Fighter player={rival} total={null} color={OPP_COLOR} leading={lead === "rival"} mirrored />
-        </div>
-        <TugOfWar lead={lead} />
-        <TimeDrain left={left} total={duration} />
-      </div>
-
-      {/* ================= Chart ================= */}
-      <Panel
-        title="Live score"
-        right={
-          <div className="flex items-center gap-4 font-display text-xs font-bold uppercase tracking-wider">
-            <span className="flex items-center gap-1.5">
-              <span className="h-2 w-4 rounded-full" style={{ background: ME_COLOR }} /> {me.name}
-            </span>
-            <span className="flex items-center gap-1.5 text-white/50">
-              <GiPadlock className="h-3.5 w-3.5" style={{ color: OPP_COLOR }} /> {rival.name}: encrypted
-            </span>
-          </div>
-        }
-      >
-        <ScoreChart history={history} elapsed={elapsed} duration={duration} mutations={mutations} />
-        {oracleStatus && (
-          <p className="mt-2 text-right font-mono text-[11px] text-white/45" title="On-chain scoring only uses oracle rounds; the chart extrapolates with live market prices">
-            On-chain price round #{oracleStatus.id} by <span className="text-white/70">{oracleStatus.source}</span>,{" "}
-            {Math.max(0, now - oracleStatus.timestamp)} s ago
-          </p>
-        )}
-      </Panel>
-
-      {/* ================= Baskets ================= */}
-      <div className="grid gap-5 md:grid-cols-2">
-        <BasketBoard title="Your basket (decrypted locally)" basket={myBasket} moves={moves} color={ME_COLOR} frozen={frozen} doubled={doubled} />
-        <EncryptedBasket name={rival.name} moves={moves} frozen={frozen} doubled={doubled} />
-      </div>
-
-      {/* ================= Actions + feed ================= */}
-      <div className="grid gap-5 md:grid-cols-[1fr_1.4fr]">
-        <Panel
-          title="Rebalance"
-          right={
-            <div className="flex gap-1.5">
-              {Array.from({ length: MAX_REBALANCES }, (_, i) => (
-                <span
-                  key={i}
-                  className="h-2.5 w-6 rounded-full"
-                  style={{
-                    background: i < MAX_REBALANCES - myRebalances ? "#ffc861" : "rgba(255,255,255,0.1)",
-                    boxShadow: i < MAX_REBALANCES - myRebalances ? "0 0 8px #ffc861" : undefined,
-                  }}
-                />
-              ))}
-            </div>
-          }
-        >
-          <p className="mb-4 text-sm text-white/55">
-            {queued
-              ? `Queued: your new basket is sent the moment mutation ${applied + 1} lands.`
-              : myRebalances >= MAX_REBALANCES
-                ? "No rebalance left: ride it out."
-                : pendingMutation
-                  ? "A mutation is firing on chain. Prepare your rebalance now: it is sent as soon as it lands."
-                  : next?.announced
-                    ? `Announced: ${next.label} in ${fmtClock(Math.max(0, startAt + next.at - now))}. ${MAX_REBALANCES - myRebalances} left, window open for ${fmtClock(windowLeft)}: move before it fires.`
-                  : `${MAX_REBALANCES - myRebalances} left. Window open for ${fmtClock(windowLeft)}. Your rival only sees that you moved, never what.`}
-          </p>
-          {rebalanceError && <p className="mb-3 text-sm text-[#ff3b5c]">{rebalanceError}</p>}
-          <button
-            disabled={!canEdit}
-            onClick={() => setEditing(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] py-3.5 font-display text-lg font-bold uppercase tracking-wider text-[#1a0c02] shadow-[0_10px_30px_-10px_#ffc861] transition hover:brightness-110 disabled:from-white/10 disabled:to-white/10 disabled:text-white/40 disabled:shadow-none"
-          >
-            <GiScales className="h-5 w-5" /> {rebalancing ?? (queued ? "Queued…" : pendingMutation ? "Prepare a rebalance" : "Rebalance")}
-          </button>
-        </Panel>
-
-        <Panel title="Arena feed">
-          <ul className="max-h-36 space-y-1.5 overflow-auto pr-1">
-            {feed.map((f, i) => (
-              <li key={i} className={`flex items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm ${i === 0 ? "bg-white/5" : ""}`}>
-                <span className="font-mono text-xs text-white/40">{fmtClock(f.t)}</span>
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full"
-                  style={{ background: f.tone === "mutation" ? "#ffc861" : f.tone === "me" ? ME_COLOR : "rgba(255,255,255,0.4)" }}
-                />
-                <span className={f.tone === "mutation" ? "font-semibold text-[#ffc861]" : "text-white/80"}>{f.text}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
-
-      {toast && <MutationToast mutation={toast.mutation} title={toast.title} />}
-
-      {editing && <RebalanceSheet basket={myBasket} frozen={frozen} onCancel={() => setEditing(false)} onConfirm={confirmRebalance} />}
-    </div>
-  );
+  return {
+    me,
+    rival,
+    now,
+    timing,
+    oracleStatus,
+    startAt,
+    duration,
+    elapsed,
+    left,
+    offsets,
+    applied,
+    myRebalances,
+    mutations,
+    next,
+    frozen,
+    doubled,
+    pendingMutation,
+    windowLeft,
+    myBasket,
+    my,
+    moves,
+    lead,
+    history,
+    feed,
+    toast,
+    editing,
+    setEditing,
+    rebalancing,
+    rebalanceError,
+    queued,
+    canEdit,
+    confirmRebalance,
+  };
 }
 
-/* ================= Sous-composants ================= */
+/* ================= Shared pieces ================= */
 
-function Fighter({
-  player,
-  total,
-  color,
-  leading,
-  mirrored,
-}: {
-  player: Player;
-  total: number | null; // null = encrypted
-  color: string;
-  leading: boolean;
-  mirrored?: boolean;
-}) {
-  const up = (total ?? 0) >= 0;
-  return (
-    <div className={`flex items-center gap-4 ${mirrored ? "flex-row-reverse text-right" : ""}`}>
-      <div className="relative">
-        <Avatar player={player} size={64} />
-        <div className={`absolute -bottom-2 ${mirrored ? "-left-2" : "-right-2"}`}>
-          <RankEmblem tier={player.rank.tier} division={player.rank.division} size={30} />
-        </div>
-      </div>
-      <div className="min-w-0">
-        <div className={`flex items-center gap-2 ${mirrored ? "flex-row-reverse" : ""}`}>
-          <span className="truncate font-display text-lg font-bold">{player.name}</span>
-          {leading && (
-            <span
-              className="rounded-md px-1.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-widest text-[#0b0716]"
-              style={{ background: color }}
-            >
-              Leading
-            </span>
-          )}
-        </div>
-        {total === null ? (
-          <div
-            className={`flex items-center gap-2 font-display text-3xl font-bold uppercase leading-none tracking-wider text-white/70 ${mirrored ? "flex-row-reverse" : ""}`}
-            title="Encrypted on chain: nobody can read it until the final reveal"
-          >
-            <GiPadlock className="h-8 w-8" style={{ color, filter: `drop-shadow(0 0 8px ${color})` }} /> Encrypted
-          </div>
-        ) : (
-          <div
-            className="font-display text-5xl font-bold tabular-nums leading-none transition-colors"
-            style={{ color: up ? "#3dff8a" : "#ff3b5c", textShadow: `0 0 24px ${up ? "#3dff8a" : "#ff3b5c"}55` }}
-          >
-            {pct(total)}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Tug of war driven by the public leader beacon (decrypted at each mutation): no margins leak. */
-function TugOfWar({ lead }: { lead: Lead }) {
-  const split = lead === "me" ? 68 : lead === "rival" ? 32 : 50;
-  const label = lead === "me" ? "YOU LEAD" : lead === "rival" ? "RIVAL LEADS" : lead === "even" ? "EVEN" : "BEACON AT 1ST MUTATION";
-  return (
-    <div className="mt-5">
-      <div className="relative h-3 rounded-full bg-white/5">
-        <div
-          className="absolute inset-y-0 left-0 rounded-l-full transition-all duration-700"
-          style={{ width: `${split}%`, background: `linear-gradient(90deg, ${ME_COLOR}22, ${ME_COLOR})` }}
-        />
-        <div
-          className="absolute inset-y-0 right-0 rounded-r-full transition-all duration-700"
-          style={{ width: `${100 - split}%`, background: `linear-gradient(270deg, ${OPP_COLOR}22, ${OPP_COLOR})` }}
-        />
-        <div
-          className="absolute top-1/2 grid h-7 -translate-x-1/2 -translate-y-1/2 place-items-center whitespace-nowrap rounded-full border-2 border-white bg-[#0b0716] px-2 font-display text-[11px] font-bold tabular-nums shadow-[0_0_16px_rgba(255,255,255,0.6)] transition-all duration-700"
-          style={{ left: `${split}%` }}
-        >
-          {label}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ScoreChart({
+export function ScoreChart({
   history,
   elapsed,
   duration,
@@ -647,124 +489,7 @@ function ScoreChart({
   );
 }
 
-function BasketBoard({
-  title,
-  basket,
-  moves,
-  color,
-  frozen,
-  doubled,
-}: {
-  title: string;
-  basket: BasketLeg[];
-  moves: Record<string, number>;
-  color: string;
-  frozen?: string;
-  doubled: string[];
-}) {
-  const maxContrib = Math.max(0.3, ...basket.map((l) => Math.abs((l.weight / 100) * (moves[l.symbol] ?? 0))));
-  return (
-    <Panel title={title} className="!pb-4" right={<span className="h-2 w-8 rounded-full" style={{ background: color, boxShadow: `0 0 10px ${color}` }} />}>
-      <div className="space-y-2">
-        {basket.map((l) => {
-          const a = ASSETS.find((x) => x.symbol === l.symbol)!;
-          const mv = moves[l.symbol] ?? 0;
-          const contrib = (l.weight / 100) * mv;
-          const up = mv >= 0;
-          const isFrozen = frozen === l.symbol;
-          const isDoubled = doubled.includes(l.symbol);
-          return (
-            <div
-              key={l.symbol}
-              className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-xl border px-3 py-2.5 transition"
-              style={{
-                borderColor: isFrozen ? "#7fe9ff88" : "rgba(255,255,255,0.06)",
-                background: isFrozen ? "linear-gradient(90deg, rgba(127,233,255,0.12), rgba(15,8,32,0.6))" : "rgba(15,8,32,0.6)",
-              }}
-            >
-              <TokenCoin symbol={l.symbol} size={36} />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-display font-bold">{l.symbol}</span>
-                  <span className="rounded bg-white/10 px-1.5 font-display text-[11px] font-bold">{l.weight}%</span>
-                  {isFrozen && (
-                    <span className="flex items-center gap-1 rounded bg-[#7fe9ff]/15 px-1.5 font-display text-[10px] font-bold uppercase text-[#7fe9ff]">
-                      <GiSnowflake1 className="h-3 w-3" /> Frozen
-                    </span>
-                  )}
-                  {isDoubled && (
-                    <span className="rounded bg-[#ffc861]/15 px-1.5 font-display text-[10px] font-bold uppercase text-[#ffc861]">x2</span>
-                  )}
-                </div>
-                {/* contribution au score */}
-                <div className="mt-1.5 h-1 w-full rounded-full bg-white/5">
-                  <div
-                    className="h-full rounded-full transition-all duration-700"
-                    style={{
-                      width: `${(Math.abs(contrib) / maxContrib) * 100}%`,
-                      background: up ? "#3dff8a" : "#ff3b5c",
-                    }}
-                    title={`${a.name} adds ${pct(contrib)} to the score`}
-                  />
-                </div>
-              </div>
-              <span className={`w-16 text-right font-display text-lg font-bold tabular-nums ${up ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>
-                {pct(mv)}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </Panel>
-  );
-}
-
-/** The rival's basket: only the public market moves are shown, the weights stay ciphertexts. */
-function EncryptedBasket({
-  name,
-  moves,
-  frozen,
-  doubled,
-}: {
-  name: string;
-  moves: Record<string, number>;
-  frozen?: string;
-  doubled: string[];
-}) {
-  return (
-    <Panel
-      title={`${name}'s basket`}
-      className="!pb-4"
-      right={<span className="h-2 w-8 rounded-full" style={{ background: OPP_COLOR, boxShadow: `0 0 10px ${OPP_COLOR}` }} />}
-    >
-      <div className="mb-3 flex items-center gap-2 rounded-xl border border-[#ff3fb4]/30 bg-[#ff3fb4]/5 px-3 py-2 text-xs text-white/70">
-        <GiPadlock className="h-4 w-4 shrink-0 text-[#ff3fb4]" />
-        Six euint32 weights on chain. Only {name} can decrypt them: you cannot copy or counter this basket.
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        {ASSET_ORDER.map((s) => {
-          const mv = moves[s] ?? 0;
-          return (
-            <div key={s} className="flex items-center gap-2 rounded-xl border border-white/5 bg-[#0f0820]/60 px-2.5 py-2">
-              <TokenCoin symbol={s} size={26} glow={false} />
-              <div className="min-w-0">
-                <div className="flex items-center gap-1 font-display text-xs font-bold">
-                  {s}
-                  {frozen === s && <GiSnowflake1 className="h-3 w-3 text-[#7fe9ff]" />}
-                  {doubled.includes(s) && <span className="text-[10px] text-[#ffc861]">x2</span>}
-                </div>
-                <div className="font-mono text-[11px] text-white/40">?? %</div>
-              </div>
-              <span className={`ml-auto font-display text-xs font-bold ${mv >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pct(mv)}</span>
-            </div>
-          );
-        })}
-      </div>
-    </Panel>
-  );
-}
-
-function MutationToast({ mutation, title }: { mutation: Mutation; title: string }) {
+export function MutationToast({ mutation, title }: { mutation: Mutation; title: string }) {
   const art = MUTATION_ART[mutation.kind];
   const Icon = art.icon;
   return (
@@ -791,7 +516,7 @@ function MutationToast({ mutation, title }: { mutation: Mutation; title: string 
   );
 }
 
-function RebalanceSheet({
+export function RebalanceSheet({
   basket,
   frozen,
   onCancel,
@@ -860,7 +585,7 @@ function RebalanceSheet({
 }
 
 /** Under the clock: the next mutation, encrypted until it is announced, then with its countdown. */
-function NextMutation({ next, inSeconds }: { next: Mutation & { announced?: boolean }; inSeconds: number }) {
+export function NextMutation({ next, inSeconds }: { next: Mutation & { announced?: boolean }; inSeconds: number }) {
   if (!next.announced) {
     return (
       <span className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-widest text-white/50">

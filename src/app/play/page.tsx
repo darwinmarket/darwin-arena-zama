@@ -1,10 +1,13 @@
 "use client";
 
-// The game flow: Lobby -> Draft -> Duel -> Result, driven by the on-chain match status.
+// The game flow: Lobby -> Draft -> Race -> Podium, driven by the on-chain match status.
 // A reload resumes the player's match in progress.
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { GiSteeringWheel } from "react-icons/gi";
 import { Draft } from "@/components/play/Draft";
-import { Duel, type DuelOutcome } from "@/components/play/Duel";
+import { type DuelOutcome } from "@/components/play/Duel";
+import { RaceDuel } from "@/components/race/RaceDuel";
 import { Lobby } from "@/components/play/Lobby";
 import { Result } from "@/components/play/Result";
 import { MatchStatus } from "@/lib/chain/config";
@@ -12,10 +15,12 @@ import { useActiveMatchId, useArenaTiming, useMatch } from "@/lib/chain/hooks";
 import { useAutopilot } from "@/lib/chain/autopilot";
 import { STAKES } from "@/lib/mock";
 import type { BasketLeg } from "@/lib/types";
+import { StreetBackground } from "@/components/brand/StreetBackground";
 import { TradingFloorBackground } from "@/components/brand/TradingFloorBackground";
 
 type Step = "lobby" | "draft" | "duel" | "result";
 const STEPS: Step[] = ["lobby", "draft", "duel", "result"];
+const LABEL: Record<Step, string> = { lobby: "Pick a table", draft: "Build your basket", duel: "Race", result: "Podium" };
 
 export default function PlayPage() {
   const [matchId, setMatchId] = useState<bigint | null>(null);
@@ -64,16 +69,47 @@ export default function PlayPage() {
 
   return (
     <div>
-      <TradingFloorBackground dim={0.5} />
-      <ol className="mb-6 flex gap-2 text-xs font-black uppercase">
-        {STEPS.map((s) => (
-          <li key={s} className={`rounded-lg px-3 py-1 ${s === step ? "bg-amber-500 text-black" : "bg-neutral-800 text-neutral-400"}`}>
-            {s}
-          </li>
-        ))}
-        {autopilot && <li className="ml-auto truncate rounded-lg bg-[#2de2ff]/10 px-3 py-1 normal-case text-[#2de2ff]">{autopilot}</li>}
-        {matchId && <li className={`${autopilot ? "" : "ml-auto "}rounded-lg bg-neutral-800 px-3 py-1 text-neutral-400`}>Match #{matchId.toString()}</li>}
-      </ol>
+      {/* Trading floor for the lobby and the draft; the race and the podium happen in the street */}
+      {step === "lobby" || step === "draft" ? <TradingFloorBackground dim={0.5} /> : step === "result" ? <StreetBackground dim={0.6} /> : null}
+      {/* Race steps, keeper status and the way back to the dashboard */}
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        {STEPS.map((s, i) => {
+          const on = s === step;
+          const done = STEPS.indexOf(step) > i;
+          return (
+            <span
+              key={s}
+              className={`-skew-x-12 rounded-md border px-4 py-1.5 font-display text-xs font-bold uppercase italic tracking-wider ${
+                on
+                  ? "border-transparent bg-gradient-to-r from-[#2de2ff] to-[#ff3fb4] text-[#0b0716] shadow-[0_0_20px_-6px_#ff3fb4]"
+                  : done
+                    ? "border-white/20 bg-white/10 text-white/80"
+                    : "border-white/10 bg-black/40 text-white/40"
+              }`}
+            >
+              <span className="block skew-x-12">{LABEL[s]}</span>
+            </span>
+          );
+        })}
+        <span className="ml-auto flex min-w-0 items-center gap-2">
+          {autopilot && (
+            <span className="truncate rounded-md border border-[#2de2ff]/30 bg-[#2de2ff]/10 px-3 py-1.5 font-display text-xs font-semibold tracking-wide text-[#2de2ff]">{autopilot}</span>
+          )}
+          {matchId && (
+            <span className="whitespace-nowrap rounded-md border border-white/10 bg-black/40 px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider text-white/50">
+              Race #{matchId.toString()}
+            </span>
+          )}
+          <Link
+            href="/menu"
+            className="flex -skew-x-12 items-center gap-2 rounded-md border border-white/15 bg-[#120a24]/80 px-4 py-1.5 font-display text-xs font-bold uppercase italic tracking-wider backdrop-blur transition hover:border-[#2de2ff]/60 hover:bg-white/10"
+          >
+            <span className="flex skew-x-12 items-center gap-2">
+              <GiSteeringWheel className="h-4 w-4 text-[#2de2ff]" /> Dashboard
+            </span>
+          </Link>
+        </span>
+      </div>
 
       {step === "lobby" && (
         <Lobby
@@ -86,7 +122,7 @@ export default function PlayPage() {
       )}
       {step === "draft" && match && matchId && <Draft matchId={matchId} match={match} onLocked={setBasket} initial={basket} />}
       {step === "duel" && match && matchId && (
-        <Duel matchId={matchId} match={match} basket={basket} stake={stake} onEnd={setOutcome} />
+        <RaceDuel matchId={matchId} match={match} basket={basket} stake={stake} onEnd={setOutcome} autopilot={autopilot} />
       )}
       {step === "result" && match && matchId && (
         <Result matchId={matchId} match={match} outcome={outcome} stake={stake} onRematch={reset} />

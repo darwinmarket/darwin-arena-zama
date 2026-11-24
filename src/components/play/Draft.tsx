@@ -71,7 +71,7 @@ export function Draft({
   const draftTotal = Math.max(DRAFT_SECONDS, Number(match.draftDeadline) - Number(match.createdAt));
   const left = Math.max(0, Number(match.draftDeadline) - now);
   // the rival's cards turn face down as time passes, and lock when their ciphertexts land
-  const oppPicks = rivalLocked ? MAX_LEGS : Math.min(MAX_LEGS - 1, Math.floor((draftTotal - left) / 8));
+  const oppPicks = rivalLocked ? MAX_LEGS : Math.min(MAX_LEGS - 1, Math.floor((draftTotal - left) / 3));
 
   useEffect(() => {
     if (locked && legs.length) onLocked(legs);
@@ -111,7 +111,8 @@ export function Draft({
   const market = useMemo(
     () =>
       ASSETS.filter((a) => filter === "All" || TOKENS[a.symbol]?.klass === filter).map((a) =>
-        live?.[a.symbol] ? { ...a, price: live[a.symbol] } : a,
+        // no fake figures: until the oracle price arrives, the card shows a skeleton
+        live?.[a.symbol] ? { ...a, price: live[a.symbol], loading: false } : { ...a, loading: true },
       ),
     [filter, live],
   );
@@ -132,7 +133,7 @@ export function Draft({
           <h1 className="font-display text-3xl font-bold uppercase">Build your basket</h1>
           <p className="mt-1 text-sm text-white/60">
             Pick {MIN_LEGS} to {MAX_LEGS} confidential tokens and split 100% between them. Your weights are encrypted before they leave
-            your browser: your rival never sees them, not even after the duel.
+            your browser: your rival never sees them, not even after the race.
           </p>
         </div>
         <GameTimer left={left} total={draftTotal} label="Draft ends in" />
@@ -204,7 +205,11 @@ export function Draft({
           </div>
         </div>
 
-        {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
+        {error && (
+          <div className="arena-pop mt-4 rounded-xl border border-[#ff3b5c]/50 bg-[#ff3b5c]/10 px-4 py-3 text-center font-display text-sm font-semibold text-[#ff8aa0]">
+            {error}
+          </div>
+        )}
         <button
           disabled={!valid || locked || stage !== null || left === 0}
           onClick={lock}
@@ -213,7 +218,7 @@ export function Draft({
           <GiPadlock className="h-6 w-6" />
           {locked
             ? rivalLocked
-              ? "Both baskets encrypted: the duel starts"
+              ? "Both baskets encrypted: the race starts"
               : "Encrypted & locked. Waiting for your rival…"
             : (stage ?? (left === 0 ? "Draft over" : valid ? "Encrypt & lock basket" : lockHint))}
         </button>
@@ -368,7 +373,7 @@ function Sparkline({ symbol, change }: { symbol: string; change: number }) {
   );
 }
 
-function TokenCard({ asset, slot, full, onClick }: { asset: Asset; slot: number; full: boolean; onClick: () => void }) {
+function TokenCard({ asset, slot, full, onClick }: { asset: Asset & { loading?: boolean }; slot: number; full: boolean; onClick: () => void }) {
   const t = TOKENS[asset.symbol];
   const picked = slot >= 0;
   const up = asset.change24h >= 0;
@@ -410,7 +415,14 @@ function TokenCard({ asset, slot, full, onClick }: { asset: Asset; slot: number;
       </div>
 
       <div className="mt-3 flex items-end justify-between">
-        <span className="font-mono text-lg font-semibold">{formatPrice(asset.price)}</span>
+        {asset.loading ? (
+          <span className="h-6 w-24 animate-pulse rounded-md bg-white/10" />
+        ) : (
+          <span className="font-mono text-lg font-semibold">{formatPrice(asset.price)}</span>
+        )}
+        {asset.loading ? (
+          <span className="h-6 w-14 animate-pulse rounded-md bg-white/10" />
+        ) : (
         <span
           className={`rounded-md px-1.5 py-0.5 font-display text-sm font-bold ${
             up ? "bg-[#3dff8a]/10 text-[#3dff8a]" : "bg-[#ff3b5c]/10 text-[#ff3b5c]"
@@ -418,8 +430,13 @@ function TokenCard({ asset, slot, full, onClick }: { asset: Asset; slot: number;
         >
           {up ? "▲" : "▼"} {Math.abs(asset.change24h).toFixed(1)}%
         </span>
+        )}
       </div>
-      <Sparkline symbol={asset.symbol} change={asset.change24h} />
+      {asset.loading ? (
+        <div className="h-11 animate-pulse rounded-md bg-white/[0.04]" />
+      ) : (
+        <Sparkline symbol={asset.symbol} change={asset.change24h} />
+      )}
 
       {/* jauge de volatilité */}
       <div className="mt-2 flex items-center justify-between">

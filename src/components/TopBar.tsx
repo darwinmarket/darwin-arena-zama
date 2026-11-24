@@ -1,14 +1,49 @@
 "use client";
 
-// Fixed elements of the reference: "GAME MODE" chip top left, burger (menu) top right, plus the
-// wallet: connect, network check, encrypted cUSDC balance (decrypted locally on demand) and faucet.
+// Fixed HUD bar: brand + network on the left, wallet dock (faucet, encrypted cUSDC balance decrypted
+// locally on demand, player) and menu on the right. Same look as the home page: dark glass, cyan
+// sight corners, display font, Gi icons.
 import Link from "next/link";
-import { useState } from "react";
-import { GiPadlock, GiPadlockOpen } from "react-icons/gi";
+import { useRef, useState, type ReactNode } from "react";
+import { GiCash, GiPadlock, GiPadlockOpen, GiPowerButton, GiWallet } from "react-icons/gi";
+import { DarwinMark } from "@/components/brand/DarwinMark";
+import { Corners, GLASS } from "@/components/game/Hud";
 import { faucet, friendlyError } from "@/lib/chain/arena";
 import { CHAIN, IS_LOCAL } from "@/lib/chain/config";
 import { useCusdcBalance, useInvalidate, useWallet } from "@/lib/chain/hooks";
 import { useProfile } from "@/lib/store";
+
+/** Petite action du dock (faucets) : icône + libellé, s'allume au survol */
+function DockAction({
+  onClick,
+  disabled,
+  title,
+  color,
+  icon,
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  title: string;
+  color: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      className="group flex items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 font-display text-[11px] font-bold uppercase tracking-[0.18em] transition hover:bg-white/[0.06] disabled:opacity-50 sm:px-3"
+      style={{ color }}
+    >
+      <span className="text-base transition group-hover:scale-110" style={{ filter: `drop-shadow(0 0 6px ${color})` }}>
+        {icon}
+      </span>
+      {children}
+    </button>
+  );
+}
 
 export function TopBar() {
   const { isConnected, wrongChain, connect, switchChain, disconnect, connecting } = useWallet();
@@ -16,72 +51,171 @@ export function TopBar() {
   const balance = useCusdcBalance();
   const invalidate = useInvalidate();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
+  const toast = (text: string, ok: boolean) => {
+    setNote({ text, ok });
+    setTimeout(() => setNote((n) => (n?.text === text ? null : n)), 4500);
+  };
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, done?: string) => {
     setBusy(true);
-    setError(null);
     try {
       await fn();
       await invalidate();
+      if (done) toast(done, true);
     } catch (e) {
-      setError(friendlyError(e));
+      toast(friendlyError(e), false);
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <header className="fixed inset-x-0 top-0 z-30 flex items-center justify-between px-6 py-4">
-      <Link href="/" className="rounded-xl bg-black/50 px-3 py-2 text-xs font-black uppercase">
-        Darwin Arena <span className="ml-1.5 text-neutral-400">on Zama · {IS_LOCAL ? "Local" : "Sepolia"}</span>
-      </Link>
-      <div className="flex items-center gap-3">
-        {error && <span className="max-w-xs truncate text-xs text-[#ff3b5c]" title={error}>{error}</span>}
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center justify-between gap-3 px-4 py-4 sm:px-6">
+      <BrandChip />
+
+      <div className="pointer-events-auto flex items-center gap-2.5">
         {!isConnected ? (
-          <button onClick={() => run(connect)} className="rounded-xl bg-black/50 px-4 py-2 text-sm font-black">
-            {connecting ? "Connecting…" : "Connect wallet"}
+          <button
+            onClick={() => run(connect)}
+            title="Connect an Ethereum wallet (Sepolia)"
+            className="group relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] p-px shadow-[0_10px_30px_-10px_#ff3fb4]"
+          >
+            <span className="relative flex items-center gap-2 rounded-[15px] bg-[#120a24]/90 px-4 py-2.5 font-display text-sm font-bold uppercase tracking-widest transition group-hover:bg-transparent group-hover:text-[#1a0612]">
+              <GiWallet className="text-lg text-[#ffc861] transition group-hover:text-[#1a0612]" />
+              <span className="whitespace-nowrap sm:hidden">{connecting ? "…" : "Connect"}</span>
+              <span className="hidden whitespace-nowrap sm:inline">{connecting ? "Connecting…" : "Connect wallet"}</span>
+            </span>
           </button>
         ) : wrongChain ? (
-          <button onClick={() => run(switchChain)} className="rounded-xl bg-[#ff3b5c]/80 px-4 py-2 text-sm font-black">
+          <button
+            onClick={() => run(switchChain)}
+            className={`${GLASS} rounded-2xl border-[#ff3b5c]/60 px-4 py-2.5 font-display text-sm font-bold uppercase tracking-widest text-[#ff8aa0]`}
+          >
+            <Corners color="#ff3b5c" />
             Switch to {CHAIN.name}
           </button>
         ) : (
-          <>
-            <button
+          <div className={`${GLASS} flex items-center rounded-2xl p-1`}>
+            <Corners />
+            <DockAction
+              onClick={() => run(faucet, "+100 confidential cUSDC in your wallet")}
               disabled={busy}
-              onClick={() => run(faucet)}
-              className="rounded-xl border border-white/20 bg-black/50 px-3 py-2 text-xs font-black uppercase disabled:opacity-50"
               title="Mint test USDC and wrap it into Zama's confidential cUSDCMock"
+              color="#3dff8a"
+              icon={<GiCash />}
             >
-              {busy ? "…" : "+100 cUSDC"}
-            </button>
+              <span className="hidden sm:inline">{busy ? "Minting…" : "+100 cUSDC"}</span>
+            </DockAction>
+
+            <span className="mx-1 h-7 w-px bg-white/10" />
+
+            {/* Encrypted balance: one signature decrypts it in the browser */}
             <button
               onClick={() => (balance.revealed ? undefined : balance.reveal())}
-              className="flex items-center gap-2 rounded-xl bg-black/50 px-4 py-2 text-sm font-black"
               title={balance.revealed ? "Decrypted in your browser" : "Your balance is encrypted on chain: sign once to decrypt it locally"}
+              className="flex flex-col px-3 text-left leading-none"
             >
-              {me.name}
-              <span className="flex items-center gap-1 text-white/60">
-                {balance.revealed ? <GiPadlockOpen className="h-3.5 w-3.5" /> : <GiPadlock className="h-3.5 w-3.5" />}
+              <span className="flex items-center gap-1 font-display text-[9px] font-semibold uppercase tracking-[0.25em] text-white/40">
+                {balance.revealed ? <GiPadlockOpen className="h-2.5 w-2.5" /> : <GiPadlock className="h-2.5 w-2.5" />} cUSDC
+              </span>
+              <span className="mt-1 min-w-[3.2rem] font-display text-base font-bold tabular-nums text-[#ffc861] drop-shadow-[0_0_8px_#ffc86166]">
                 {balance.revealed
                   ? balance.error
-                    ? "decrypt failed"
+                    ? "error"
                     : balance.value === undefined
-                      ? "decrypting…"
-                      : `${balance.value.toFixed(2)} cUSDC`
-                  : "•••• cUSDC"}
+                      ? "…"
+                      : balance.value.toFixed(2)
+                  : "••••"}
               </span>
             </button>
-            <button onClick={() => disconnect()} className="rounded-xl bg-black/50 px-2 py-2 text-xs text-white/50" title="Disconnect">
-              ⏏
+
+            <span className="mx-1 h-7 w-px bg-white/10" />
+
+            {/* Player: click to disconnect */}
+            <button
+              onClick={() => disconnect()}
+              title="Disconnect"
+              className="group flex items-center gap-2 rounded-xl py-1.5 pl-1.5 pr-3 transition hover:bg-white/[0.06]"
+            >
+              <span className="grid h-7 w-7 place-items-center rounded-lg bg-gradient-to-br from-[#2de2ff] to-[#ff3fb4] p-px">
+                <span className="grid h-full w-full place-items-center rounded-[7px] bg-[#120a24] font-display text-xs font-bold uppercase">
+                  <span className="group-hover:hidden">{me.name.slice(0, 1)}</span>
+                  <GiPowerButton className="hidden text-[#ff3b5c] group-hover:block" />
+                </span>
+              </span>
+              <span className="hidden font-display text-sm font-bold tracking-wide md:inline">{me.name}</span>
             </button>
-          </>
+          </div>
         )}
-        <Link href="/menu" className="rounded-xl bg-black/50 px-3 py-2 text-xl" title="Menu">
-          ☰
+
+        {/* Faucet and wallet messages */}
+        {note && (
+          <div
+            role="status"
+            className={`arena-pop absolute right-4 top-[76px] max-w-xs rounded-xl border px-4 py-2.5 font-display text-xs font-semibold backdrop-blur-xl sm:right-6 ${
+              note.ok ? "border-[#3dff8a]/50 bg-[#0b1a12]/90 text-[#3dff8a]" : "border-[#ff3b5c]/50 bg-[#1a0b12]/90 text-[#ff8aa0]"
+            }`}
+          >
+            {note.text}
+          </div>
+        )}
+
+        {/* Menu */}
+        <Link
+          href="/menu"
+          title="Menu"
+          aria-label="Menu"
+          className={`${GLASS} group grid h-[46px] w-[46px] place-items-center rounded-2xl transition hover:border-[#2de2ff]/40`}
+        >
+          <Corners />
+          <span className="flex flex-col items-end gap-[5px]">
+            <span className="h-0.5 w-5 rounded-full bg-white transition-all group-hover:bg-[#2de2ff]" />
+            <span className="h-0.5 w-3.5 rounded-full bg-[#2de2ff] shadow-[0_0_6px_#2de2ff] transition-all group-hover:w-5" />
+            <span className="h-0.5 w-5 rounded-full bg-white transition-all group-hover:bg-[#2de2ff]" />
+          </span>
         </Link>
       </div>
     </header>
+  );
+}
+
+/** Marque : au survol le D tremble, fonce jusqu'au bout de la box et efface le texte ; il revient en sortie. */
+function BrandChip() {
+  const box = useRef<HTMLAnchorElement>(null);
+  const mark = useRef<HTMLSpanElement>(null);
+  const text = useRef<HTMLSpanElement>(null);
+  const [phase, setPhase] = useState<"idle" | "in" | "out">("idle");
+
+  const enter = () => {
+    const m = mark.current?.getBoundingClientRect();
+    const t = text.current?.getBoundingClientRect();
+    if (m && t) box.current?.style.setProperty("--dash", `${t.right - m.right}px`);
+    setPhase("in");
+  };
+
+  return (
+    <Link
+      ref={box}
+      href="/"
+      onMouseEnter={enter}
+      onMouseLeave={() => setPhase((p) => (p === "idle" ? p : "out"))}
+      data-dash={phase}
+      className={`${GLASS} darwin-chip group pointer-events-auto flex items-center gap-3 overflow-hidden rounded-2xl py-2 pl-3 pr-2 transition hover:border-[#2de2ff]/40`}
+    >
+      <Corners />
+      <span ref={mark} className="darwin-mark relative z-10 block" onAnimationEnd={() => phase === "out" && setPhase("idle")}>
+        <span className="darwin-trail pointer-events-none absolute right-full top-1/2 h-5 w-28" />
+        <DarwinMark className="relative h-6 w-auto drop-shadow-[0_0_8px_#2de2ff99]" />
+      </span>
+      <span ref={text} className="darwin-text flex items-center gap-3">
+        <span className="hidden whitespace-nowrap font-display text-sm font-bold uppercase italic leading-none tracking-wider min-[420px]:inline">
+          Darwin <span className="bg-gradient-to-r from-[#2de2ff] via-[#ff3fb4] to-[#ffc861] bg-clip-text text-transparent">Arena</span>
+        </span>
+        <span className="hidden items-center gap-1.5 rounded-lg border border-white/10 bg-black/40 px-2 py-1 font-display text-[10px] font-semibold uppercase tracking-[0.22em] text-white/60 sm:flex">
+          On Zama <span className="text-[#2de2ff]">{IS_LOCAL ? "Local" : "Sepolia"}</span>
+        </span>
+      </span>
+    </Link>
   );
 }
