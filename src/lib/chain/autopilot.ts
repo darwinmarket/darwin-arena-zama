@@ -194,7 +194,11 @@ export function useAutopilot(
         //    Also while waiting for a rival, so the oracle has caught up with the market by the
         //    time the duel starts (a lagging fallback asset would otherwise jump at the start).
         const s = Number(match.status);
-        if (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live) {
+        // a price push waits for its block (12 s): skip it when a mutation is about to be due, so
+        // the apply goes out in the first block past its time (mutations come every 15 s)
+        const nextApplied = Number(match.mutationsApplied);
+        const mutationSoon = s === MatchStatus.Live && nextApplied < 3 && now >= Number(match.startAt) + timing.offsets[nextApplied] - 14;
+        if (!mutationSoon && (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live)) {
           const pushed = await pushPricesIfStale(Math.floor(Date.now() / 1000)).catch(() => null);
           if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
         }
