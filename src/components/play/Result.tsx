@@ -1,13 +1,19 @@
 "use client";
 
-// Step 4: SURVIVED / EXTINCT. At the bell the contract compares the encrypted scores and pays
-// the pot with encrypted transfers in the same transaction; then the outcome and final scores are
-// publicly decrypted by the KMS and verified on chain (finalize), which updates the ranks.
-// The baskets are never revealed: yours is decrypted locally, the rival's stays a ciphertext.
+// Step 4, the podium. At the bell the contract compares the encrypted scores and pays the pot with
+// encrypted transfers in the same transaction; then the outcome and final scores are publicly
+// decrypted by the KMS and verified on chain (finalize), which updates the ranks. Until then the
+// podium shows your own score against an encrypted one. The baskets are never revealed: yours is
+// decrypted locally, the rival's stays a ciphertext.
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { PlayerCard } from "@/components/PlayerCard";
-import { Panel, pct } from "@/components/ui";
+import { useEffect, useState, type ReactNode } from "react";
+import { GiCheckeredFlag, GiLaurelsTrophy, GiPadlock, GiRaceCar, GiSteeringWheel } from "react-icons/gi";
+import { Avatar } from "@/components/PlayerCard";
+import { RankEmblem } from "@/components/game/emblems";
+import { Corners, GLASS } from "@/components/game/Hud";
+import { TokenCoin } from "@/components/game/TokenCoin";
+import { ME, OPP } from "@/components/race/RaceHud";
+import { pct } from "@/components/ui";
 import {
   HAS_MINTER,
   finalize as finalizeTx,
@@ -21,7 +27,7 @@ import {
 import { ADDRESSES, MatchStatus, OUTCOME, addressUrl, scorePercent } from "@/lib/chain/config";
 import { toPlayer, useArenaTiming, useDecrypt, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { ASSET_ORDER } from "@/lib/chain/config";
-import type { BasketLeg } from "@/lib/types";
+import type { BasketLeg, Player } from "@/lib/types";
 import { POINTS } from "@/lib/mock";
 import { useProfile } from "@/lib/store";
 import type { DuelOutcome } from "./Duel";
@@ -67,7 +73,6 @@ export function Result({
   }, [address, matchId, decrypt]);
   const outcome = { myScore, oppScore, myBasket };
   const prize = (stake * 2 * 0.95).toFixed(2);
-  const tone = !finalized ? "#ffc861" : won ? "#3dff8a" : draw || void_ ? "#ffc861" : "#ff3b5c";
 
   // Anyone can push the last steps if the keeper is slow: settle, then finalize with the KMS proof.
   const [busy, setBusy] = useState<string | null>(null);
@@ -97,109 +102,247 @@ export function Result({
     }
   };
 
-  return (
-    <div className="space-y-5">
-      <div
-        className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#120a24]/90 px-6 py-10 text-center backdrop-blur-xl"
-        style={{ boxShadow: `0 0 80px -30px ${tone}` }}
-      >
-        <div className="pointer-events-none absolute inset-x-8 top-0 h-px" style={{ background: `linear-gradient(90deg, transparent, ${tone}, transparent)` }} />
-        {!finalized ? (
-          <>
-            <div className="font-display text-5xl font-bold uppercase italic tracking-wide text-[#ffc861] [text-shadow:0_0_30px_#ffc86166]">
-              {status === MatchStatus.Settled ? "Decrypting the verdict" : "The bell rang"}
-            </div>
-            {local && (
-            <div className="mt-4 font-display text-xl text-white/80">
-              Your score <span className="font-bold text-white">{pct(outcome.myScore)}</span> <span className="text-white/40">vs</span>{" "}
-              <span className="text-white/50">encrypted</span>
-            </div>
-            )}
-            <div className="mx-auto mt-4 h-1.5 w-56 overflow-hidden rounded-full bg-white/10">
-              <div className="arena-indeterminate h-full w-1/3 rounded-full bg-[#ffc861]" />
-            </div>
-            <p className="mx-auto mt-3 max-w-xl text-sm text-white/50">
-              {status === MatchStatus.Settled
-                ? "The winner was chosen by an encrypted comparison and the pot already moved as encrypted transfers. The KMS is now publicly decrypting the outcome; the proof is checked on chain."
-                : "Waiting for the settlement transaction: final checkpoint at the last oracle round before the bell, encrypted comparison, encrypted payouts."}
-            </p>
-            {canNudge && (
-              <button onClick={nudge} disabled={busy !== null} className="mt-4 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] px-5 py-2 font-display font-bold uppercase tracking-wider text-[#1a0c02] disabled:opacity-50">
-                {busy ?? (status === MatchStatus.Live ? "Settle now" : "Finalize now")}
-              </button>
-            )}
-            {error && <p className="mt-2 text-sm text-[#ff3b5c]">{error}</p>}
-          </>
-        ) : (
-          <>
-            <div className="arena-pop font-display text-7xl font-bold uppercase italic tracking-wide md:text-8xl" style={{ color: tone, textShadow: `0 0 40px ${tone}88` }}>
-              {void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"}
-            </div>
-            <div className="mt-4 flex items-center justify-center gap-6 font-display">
-              <ScoreBlock label="You" value={outcome.myScore} />
-              <span className="text-lg text-white/40">vs</span>
-              <ScoreBlock label={rival.name} value={outcome.oppScore} />
-            </div>
-            <div className="mt-3 text-white/60">
-              {void_ ? (
-                "A seat was not funded: everyone got back exactly what they paid"
-              ) : draw ? (
-                "Stake refunded"
-              ) : (
-                <span className="flex justify-center gap-4">
-                  <span className="font-bold" style={{ color: tone }}>{won ? `+${prize}` : `-${stake}`} cUSDC</span>
-                  <span className="text-white/40">encrypted transfer</span>
-                  <span className="font-bold text-white/80">{won ? `+${POINTS.win}` : POINTS.loss} RP</span>
-                </span>
-              )}
-            </div>
-            {match.forfeit && <div className="mt-1 text-xs text-white/40">Decided by forfeit: a basket was missing at the end of the draft.</div>}
-          </>
-        )}
-      </div>
+  const decided = finalized && !void_;
+  const gap = Number.isFinite(oppScore) ? Math.abs(myScore - oppScore) : 0;
+  const accent = !finalized ? "#ffc861" : void_ || draw ? "#2de2ff" : won ? "#ffc861" : "#ff3b5c";
+  const meFirst = !finalized || won || draw || void_;
+  const mine = { p: me, s: myScore as number | null, c: ME, you: true };
+  const theirs = { p: rival, s: finalized ? (oppScore as number | null) : null, c: OPP, you: false };
+  const first = meFirst ? mine : theirs;
+  const second = meFirst ? theirs : mine;
+  const chainStatus = finalized
+    ? { text: "Verdict decrypted by the KMS and verified on chain", color: "#3dff8a", pulse: false }
+    : status === MatchStatus.Settled
+      ? { text: "Pot paid in encrypted transfers, decrypting the verdict", color: "#ffc861", pulse: true }
+      : { text: "Settling on Sepolia: encrypted comparison and payouts", color: "#2de2ff", pulse: true };
 
-      <div className="grid gap-5 md:grid-cols-2">
-        <Panel title="Actions">
-          <div className="grid grid-cols-2 gap-3">
+  return (
+    <div className="race-podium mx-auto max-w-4xl">
+      <section className={`${GLASS} arena-pop relative rounded-3xl px-5 pb-6 pt-8 sm:px-8`}>
+        <Corners color={accent} size={14} />
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-3xl">
+          <div className="race-carbon absolute inset-0" />
+          <div className="race-checker absolute inset-x-0 top-0 h-3 opacity-30" />
+          <div className="absolute -top-32 left-1/2 h-64 w-[36rem] -translate-x-1/2 rounded-full blur-3xl" style={{ background: `${accent}33` }} />
+        </div>
+
+        {/* Verdict */}
+        <div className="relative text-center">
+          <div className="flex items-center justify-center gap-2 font-display text-[11px] font-semibold uppercase tracking-[0.35em] text-white/50">
+            <GiCheckeredFlag className="h-4 w-4" /> Race #{matchId.toString()} finished
+          </div>
+          {!finalized ? (
+            <>
+              <h1 className="mt-2 font-display text-5xl font-bold uppercase italic leading-none text-[#ffc861] [text-shadow:0_0_30px_#ffc86166] sm:text-6xl">
+                {status === MatchStatus.Settled ? "Decrypting the verdict" : "The bell rang"}
+              </h1>
+              <div className="mx-auto mt-4 h-1.5 w-56 overflow-hidden rounded-full bg-white/10">
+                <div className="arena-indeterminate h-full w-1/3 rounded-full bg-[#ffc861]" />
+              </div>
+              <p className="mx-auto mt-3 max-w-xl text-sm text-white/55">
+                {status === MatchStatus.Settled
+                  ? "The winner was chosen by an encrypted comparison and the pot already moved as encrypted transfers. The KMS is now publicly decrypting the outcome; the proof is checked on chain."
+                  : "Waiting for the settlement transaction: final checkpoint at the last oracle round before the bell, encrypted comparison, encrypted payouts."}
+              </p>
+              {canNudge && (
+                <button
+                  onClick={nudge}
+                  disabled={busy !== null}
+                  className="mt-4 -skew-x-6 rounded-xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] px-5 py-2 font-display font-bold uppercase italic tracking-wider text-[#1a0c02] disabled:opacity-50"
+                >
+                  <span className="block skew-x-6">{busy ?? (status === MatchStatus.Live ? "Settle now" : "Finalize now")}</span>
+                </button>
+              )}
+              {error && <p className="mt-2 text-sm text-[#ff3b5c]">{error}</p>}
+            </>
+          ) : (
+            <>
+              <h1
+                className="mt-2 bg-clip-text font-display text-6xl font-bold uppercase italic leading-none text-transparent sm:text-7xl"
+                style={{
+                  backgroundImage:
+                    void_ || draw
+                      ? "linear-gradient(90deg,#2de2ff,#9d6bff)"
+                      : won
+                        ? "linear-gradient(90deg,#2de2ff,#ff3fb4,#ffc861)"
+                        : "linear-gradient(90deg,#ff3fb4,#ff3b5c)",
+                  filter: `drop-shadow(0 0 24px ${accent}55)`,
+                }}
+              >
+                {void_ ? "Void" : draw ? "Dead heat" : won ? "Victory" : "Defeat"}
+              </h1>
+              <p className="mt-2 font-display text-sm uppercase tracking-[0.2em] text-white/60">
+                {void_
+                  ? "A seat was not funded: everyone got back exactly what they paid"
+                  : draw
+                    ? "Same line, same time"
+                    : won
+                      ? `You crossed first, ${gap.toFixed(2)}% ahead`
+                      : `${rival.name} crossed first, ${gap.toFixed(2)}% ahead`}
+              </p>
+              {match.forfeit && <p className="mt-1 text-xs text-white/40">Decided by forfeit: a basket was missing at the end of the draft.</p>}
+            </>
+          )}
+        </div>
+
+        {/* Podium */}
+        <div className="relative mt-8 grid grid-cols-2 items-end gap-4">
+          <Step place={finalized ? "P1" : "?"} data={first} height="h-28" delay={150} gold={decided} />
+          <Step place={finalized ? "P2" : "?"} data={second} height={finalized ? "h-16" : "h-28"} delay={300} />
+        </div>
+
+        {/* Rewards */}
+        <div className="relative mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <Reward
+            label="Pot (encrypted transfer)"
+            value={!finalized ? "Pending" : void_ || draw ? "Refunded" : won ? `+${prize} cUSDC` : `-${stake} cUSDC`}
+            color={!finalized ? "#ffc861" : void_ || draw ? "#2de2ff" : won ? "#3dff8a" : "#ff3b5c"}
+          />
+          <Reward
+            label="Rank points"
+            value={!finalized ? "Pending" : void_ || draw ? "0 PTS" : won ? `+${POINTS.win} PTS` : `${POINTS.loss} PTS`}
+            color={!finalized ? "#ffc861" : void_ || draw ? "#2de2ff" : won ? "#3dff8a" : "#ff3b5c"}
+          />
+          <div className="col-span-2 flex items-center gap-3 rounded-xl border border-white/10 bg-black/35 px-4 py-3 sm:col-span-1">
+            <RankEmblem tier={me.rank.tier} division={me.rank.division} size={38} />
+            <div>
+              <div className="font-display text-[10px] font-semibold uppercase tracking-[0.25em] text-white/50">Your license</div>
+              <div className="font-display text-lg font-bold uppercase italic">
+                {me.rank.tier} {me.rank.division}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Basket on track: yours decrypted locally, the rival's never */}
+        <div className="relative mt-5 rounded-xl border border-white/10 bg-black/30 px-4 py-3">
+          <div className="mb-2 flex items-center justify-between font-display text-[10px] font-semibold uppercase tracking-[0.3em] text-white/50">
+            <span>Your final basket (decrypted locally)</span>
+            <span className="flex items-center gap-1 normal-case tracking-normal text-white/40">
+              <GiPadlock className="h-3 w-3 text-[#ff3fb4]" /> {rival.name}&apos;s stays encrypted
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {outcome.myBasket.map((l) => (
+              <span key={l.symbol} className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] py-1 pl-1 pr-3">
+                <TokenCoin symbol={l.symbol} size={24} glow={false} />
+                <span className="font-display text-sm font-bold">{l.symbol}</span>
+                <span className="font-display text-xs text-white/50">{l.weight}%</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Main actions: this browser finishes the match (settle + finalize), leaving before would stall it */}
+        <div className="sticky bottom-0 z-10 -mx-5 mt-6 grid grid-cols-[1.4fr_1fr] gap-3 rounded-b-2xl bg-gradient-to-t from-[#0b0716] from-60% to-transparent px-5 pb-3 pt-6 sm:static sm:mx-0 sm:bg-none sm:p-0">
+          <button
+            onClick={onRematch}
+            disabled={!finalized}
+            className="group relative -skew-x-6 overflow-hidden rounded-xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-lg font-bold uppercase italic tracking-wider text-[#1a0612] shadow-[0_14px_40px_-12px_#ff3fb4] transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60 sm:text-xl"
+          >
+            {finalized && <span className="arena-shine pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/60 to-transparent" />}
+            <span className="relative flex skew-x-6 items-center justify-center gap-3">
+              <GiRaceCar className="h-7 w-7 transition group-hover:translate-x-1" /> {finalized ? "Race again" : "Verdict in a few seconds…"}
+            </span>
+          </button>
+          <Link
+            href="/menu"
+            className="flex -skew-x-6 items-center justify-center gap-3 rounded-xl border border-white/15 bg-[#140c26]/90 py-4 font-display text-lg font-bold uppercase italic tracking-wider backdrop-blur transition hover:border-[#2de2ff]/60 hover:bg-white/10"
+          >
+            <span className="flex skew-x-6 items-center gap-3">
+              <GiSteeringWheel className="hidden h-6 w-6 text-[#2de2ff] min-[420px]:block" /> Dashboard
+            </span>
+          </Link>
+        </div>
+
+        {/* Secondary actions + on-chain status */}
+        <div className="relative mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <span className="flex items-center gap-2 font-display text-[11px] font-semibold uppercase tracking-[0.2em]" style={{ color: chainStatus.color }}>
+            <span className={`h-2 w-2 rounded-full ${chainStatus.pulse ? "animate-pulse" : ""}`} style={{ background: chainStatus.color, boxShadow: `0 0 8px ${chainStatus.color}` }} />
+            {chainStatus.text}
+          </span>
+          <div className="flex flex-wrap gap-2">
             {won && !match.forfeit && HAS_MINTER && <MintBasket matchId={matchId} />}
             <Verify matchId={matchId} />
-            <Action label="Share on X" onClick={() => shareOnX(won, outcome.myScore)} />
-            {/* this browser finishes the match (settle + finalize): leaving before would stall it */}
-            <Action label={finalized ? "Rematch" : "Verdict in a few seconds…"} primary disabled={!finalized} onClick={onRematch} />
-            <Link href="/menu" className="col-span-2 rounded-2xl border border-white/15 bg-white/5 py-3 text-center font-display font-bold uppercase tracking-wider transition hover:bg-white/10">
-              Back to dashboard
-            </Link>
+            <Small onClick={() => shareOnX(won, outcome.myScore)}>Share on X</Small>
           </div>
-        </Panel>
+        </div>
+      </section>
+    </div>
+  );
+}
 
-        {/* Aperçu de la carte de partage */}
-        <Panel title="Share card">
-          <div className="aspect-[16/9] rounded-2xl border border-white/10 bg-[#0b0716] p-4" style={{ boxShadow: `inset 0 0 60px -30px ${tone}` }}>
-            <div className="mb-2 font-display text-xs font-bold uppercase tracking-widest text-white/50">Darwin Arena · on Zama</div>
-            <PlayerCard player={me} />
-            <div className="mt-3 flex items-end justify-between">
-              <div>
-                <div className="font-display text-3xl font-bold" style={{ color: finalized ? tone : undefined }}>
-                  {finalized || local ? pct(outcome.myScore) : "…"}
-                </div>
-                <div className="text-xs text-white/50">
-                  {!finalized ? "Verdict pending" : void_ ? "Void" : draw ? "Draw" : won ? "Survived" : "Extinct"} vs {rival.name}
-                </div>
-              </div>
-              <div className="text-right text-xs text-white/60">
-                <div className="flex flex-wrap justify-end gap-1.5">
-                  {outcome.myBasket.map((l) => (
-                    <span key={l.symbol} className="rounded-md bg-white/10 px-1.5 py-0.5">
-                      {l.symbol} {l.weight}%
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </Panel>
+function Step({
+  place,
+  data,
+  height,
+  delay,
+  gold,
+}: {
+  place: string;
+  data: { p: Player; s: number | null; c: string; you: boolean };
+  height: string;
+  delay: number;
+  gold?: boolean;
+}) {
+  const plate = gold ? "#ffc861" : "#cfd6e6";
+  return (
+    <div className="arena-rise flex flex-col items-center" style={{ animationDelay: `${delay}ms` }}>
+      <div className="relative">
+        <Avatar player={data.p} size={gold ? 76 : 62} />
+        {gold && <GiLaurelsTrophy className="absolute -right-3 -top-3 h-8 w-8 text-[#ffc861] drop-shadow-[0_0_10px_#ffc861]" />}
+      </div>
+      <div className="mt-2 max-w-full truncate font-display text-base font-bold">
+        {data.p.name}
+        {data.you && (
+          <span className="ml-2 font-display text-[10px] uppercase tracking-widest" style={{ color: data.c }}>
+            you
+          </span>
+        )}
+      </div>
+      {data.s === null || !Number.isFinite(data.s) ? (
+        <div className="flex items-center gap-1.5 font-display text-xl font-bold uppercase tracking-wider text-white/60" title="Encrypted on chain until the KMS decrypts the verdict">
+          <GiPadlock className="h-5 w-5" style={{ color: data.c }} /> Encrypted
+        </div>
+      ) : (
+        <div className={`font-display text-2xl font-bold tabular-nums ${data.s >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pct(data.s)}</div>
+      )}
+      <div
+        className={`relative mt-3 grid w-full place-items-center overflow-hidden rounded-t-xl border-x border-t transition-all duration-700 ${height}`}
+        style={{ borderColor: `${plate}66`, background: `linear-gradient(180deg, ${plate}33, ${data.c}14 70%, transparent)` }}
+      >
+        <span className="absolute inset-x-0 top-0 h-1" style={{ background: data.c, boxShadow: `0 0 14px ${data.c}` }} />
+        <span className="font-display text-4xl font-bold italic" style={{ color: plate, textShadow: `0 0 20px ${plate}88` }}>
+          {place}
+        </span>
       </div>
     </div>
+  );
+}
+
+function Reward({ label, value, color }: { label: string; value: string; color: string }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/35 px-4 py-3" style={{ boxShadow: `inset 0 0 26px -16px ${color}` }}>
+      <div className="font-display text-[10px] font-semibold uppercase tracking-[0.25em] text-white/50">{label}</div>
+      <div className="font-display text-xl font-bold tabular-nums" style={{ color }}>
+        {value}
+      </div>
+    </div>
+  );
+}
+
+const SMALL = "rounded-lg border px-3 py-1.5 font-display text-xs font-bold uppercase tracking-wider transition disabled:opacity-50";
+
+function Small({ children, onClick, disabled, gold, title }: { children: ReactNode; onClick: () => void; disabled?: boolean; gold?: boolean; title?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      className={`${SMALL} ${gold ? "border-[#ffc861]/60 bg-[#ffc861]/15 text-[#ffc861] hover:bg-[#ffc861]/25" : "border-white/15 bg-white/5 text-white/80 hover:bg-white/10"}`}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -223,25 +366,25 @@ function MintBasket({ matchId }: { matchId: bigint }) {
     }
   };
   return (
-    <button
+    <Small
       onClick={run}
       disabled={state === "busy" || state === "done"}
-      className="col-span-2 rounded-2xl bg-gradient-to-r from-[#ffc861] to-[#ff8a3d] py-3 font-display font-bold uppercase tracking-wider text-[#1a0c02] disabled:opacity-60"
+      gold
       title="Receive cWETH, cWBTC, cZAMA, cXAUt, cPENDLE and ctGBP in your basket's proportions, as encrypted transfers"
     >
       {state === "idle"
-        ? "Mint this basket (confidential tokens)"
+        ? "Mint this basket"
         : state === "busy"
           ? "Minting with encrypted amounts…"
           : state === "done"
             ? "Basket minted to your wallet"
             : state}
-    </button>
+    </Small>
   );
 }
 
 function shareOnX(won: boolean, score: number) {
-  const text = `${won ? "Survived" : "Went extinct in"} a confidential basket duel on Darwin Arena (${pct(score)}). Baskets encrypted with @zama_fhe FHE, nobody saw my weights.`;
+  const text = `${won ? "Survived" : "Went extinct in"} a confidential basket race on Darwin Arena (${pct(score)}). Baskets encrypted with @zama_fhe FHE, nobody saw my weights.`;
   window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}`, "_blank");
 }
 
@@ -249,37 +392,10 @@ function shareOnX(won: boolean, score: number) {
 function Verify({ matchId }: { matchId: bigint }) {
   const url = addressUrl(ADDRESSES.DarwinArena);
   return url ? (
-    <a href={`${url}#events`} target="_blank" rel="noreferrer" className="rounded-2xl border border-white/15 bg-white/5 py-3 text-center font-display font-bold uppercase tracking-wider transition hover:bg-white/10" title={`Match #${matchId}: MutationApplied, MatchSettled and MatchFinalized events carry the KMS-verified values`}>
-      Verify on Etherscan
+    <a href={`${url}#events`} target="_blank" rel="noreferrer" className={`${SMALL} border-white/15 bg-white/5 text-white/80 hover:bg-white/10`} title={`Match #${matchId}: MutationApplied, MatchSettled and MatchFinalized events carry the KMS-verified values`}>
+      Verify on Etherscan ↗
     </a>
   ) : (
-    <span className="rounded-2xl border border-white/10 bg-white/5 py-3 text-center font-display font-bold uppercase text-white/40">Local chain</span>
-  );
-}
-
-function Action({ label, primary, disabled, onClick }: { label: string; primary?: boolean; disabled?: boolean; onClick?: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`rounded-2xl py-3 font-display font-bold uppercase tracking-wider transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60 ${
-        primary
-          ? "bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] text-[#1a0612] shadow-[0_10px_30px_-10px_#ff3fb4]"
-          : "border border-white/15 bg-white/5 hover:bg-white/10"
-      }`}
-    >
-      {label}
-    </button>
-  );
-}
-
-function ScoreBlock({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="text-center">
-      <div className="text-3xl font-bold tabular-nums" style={{ color: value >= 0 ? "#3dff8a" : "#ff3b5c" }}>
-        {pct(value)}
-      </div>
-      <div className="max-w-[10rem] truncate text-xs uppercase tracking-widest text-white/50">{label}</div>
-    </div>
+    <span className={`${SMALL} border-white/10 text-white/40`}>Local chain</span>
   );
 }
