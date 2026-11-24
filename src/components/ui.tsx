@@ -159,7 +159,7 @@ export function StatTile({
   );
 }
 
-// Two decimals: a five-minute duel moves baskets by tenths of a percent, so one decimal hid it.
+// Two decimals: a short duel moves baskets by tenths of a percent, so one decimal hid it.
 export const pct = (n: number) =>
   Number.isNaN(n) ? "??" : Math.abs(n) < 0.005 ? "0.00%" : `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
 /** Precise percentage for scores: 5-minute duels are often decided by hundredths of a percent. */
