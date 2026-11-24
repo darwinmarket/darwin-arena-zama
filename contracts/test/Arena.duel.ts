@@ -301,12 +301,13 @@ describe("DarwinArena: duel", function () {
       expect(await weightsOf(f, id, f.alice)).to.deep.eq(ok);
     });
 
-    it("are locked while a due mutation has not been applied", async function () {
+    it("still go through while a due mutation waits for its KMS proof", async function () {
       const id = await startDuel(f, A, B);
       await at(f, id, TIMING.mutationOffsets[0]);
-      await expect(rebalance(f, id, f.alice, B)).to.be.revertedWithCustomError(f.arena, "MutationPending");
-      await revealAndApply(f, id);
       await rebalance(f, id, f.alice, B);
+      await revealAndApply(f, id);
+      expect((await f.arena.getMatch(id)).mutationsApplied).to.eq(1);
+      expect(await weightsOf(f, id, f.alice)).to.not.deep.eq(A);
     });
 
     it("are only for players, and only during the duel", async function () {

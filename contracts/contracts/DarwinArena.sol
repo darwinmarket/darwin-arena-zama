@@ -363,11 +363,9 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         if (block.timestamp < m.startAt) revert DuelNotStarted(id);
         uint8 side = _sideOf(m, id, msg.sender);
         if (m.rebalances[side] >= MAX_REBALANCES) revert NoRebalanceLeft(id);
-        uint8 next = m.mutationsApplied;
-        if (next < MUTATION_COUNT && block.timestamp >= m.startAt + mutationOffset(next)) {
-            revert MutationPending(id, next);
-        }
-
+        // A due mutation may still be waiting for its KMS proof: the rebalance checkpoints to now
+        // anyway, so that mutation counts from this checkpoint instead of its scheduled time. The
+        // shift is the same for both players and lasts at most a block or two.
         _checkpoint(id, oracle.latestRoundId());
 
         Sealed storage s = _sealed[id];
@@ -383,7 +381,8 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     }
 
     /// @notice Applies a revealed mutation, given its public decryption and the KMS proof.
-    ///         The score is checkpointed at the mutation's scheduled time first.
+    ///         The score is checkpointed at the mutation's scheduled time first (or stays at a later
+    ///         rebalance checkpoint).
     function applyMutation(uint256 id, uint16 kind, uint16 asset, bytes calldata proof) external {
         Match storage m = _matches[id];
         if (m.status != Status.Live) revert WrongStatus(id, m.status);
