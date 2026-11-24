@@ -3,8 +3,9 @@
 // Step 3, the live duel: its state and the shared pieces (the screen itself is the race,
 // components/race/RaceDuel.tsx).
 // Your live score is decrypted locally, the rival's stays ENCRYPTED; the public "who leads" beacon
-// is decrypted at each mutation. Mutations are encrypted until announced (revealLead seconds ahead),
-// then fire at their time. Your basket is decrypted from the chain (it changes on SWAP or
+// is decrypted at each mutation. The three mutations are drawn encrypted at the join, become publicly
+// decryptable when both baskets lock (the KMS works during the starting grid), are announced to both
+// players at once and fire at their time. Your basket is decrypted from the chain (it changes on SWAP or
 // rebalance); the rival's never is.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -86,7 +87,8 @@ export function useLiveDuel({
   const { data: oracleStatus } = useOracleStatus();
   // market prices at the checkpoint and at the start: the live part of the score and the per-asset
   // moves are measured market-to-market (no jump when oracle and market prices differ slightly)
-  const { data: checkpointMarket } = useMarketAt(checkpoint?.timestamp);
+  // the chain counts scores from the green light (grid moves skipped): anchor there at the latest
+  const { data: checkpointMarket } = useMarketAt(checkpoint ? Math.max(checkpoint.timestamp, Number(match.startAt)) : undefined);
   // Market return of an asset since a past second; 1 (no move) when the market has no data there
   // (an illiquid pair such as Binance GBPUSDT has no candles): the oracle price then stands still.
   const marketRatio = (at: Record<string, number> | undefined, s: string) => {
@@ -104,24 +106,24 @@ export function useLiveDuel({
   const duration = endAt - startAt;
   const elapsed = Math.max(0, Math.min(duration, now - startAt));
   const left = duration - elapsed;
-  const offsets = timing?.offsets ?? [60, 150, 240];
-  const freezeSeconds = timing?.freeze ?? 30;
+  const offsets = timing?.offsets ?? [20, 35, 50];
+  const freezeSeconds = timing?.freeze ?? 10;
   const applied = Number(match.mutationsApplied);
   const myRebalances = Number(match.rebalances[side]);
   const rivalRebalances = Number(match.rebalances[1 - side]);
 
   // ---------------------------------------------------------------- mutations
-  // Each mutation is encrypted until it is announced (revealLead seconds ahead, to both players at
-  // once), then fires at its time.
+  // All three mutations are publicly decryptable from the lock: once the KMS answers (during the
+  // grid or the first seconds of the race) they are announced together, then fire at their time.
   const revealed = Number(match.mutationsRevealed);
-  const { data: announced } = useQuery({
-    queryKey: ["announced", matchId.toString(), applied],
+  const { data: announcedAll } = useQuery({
+    queryKey: ["announced", matchId.toString()],
     queryFn: async () => {
-      const [kind, asset] = await mutationHandles(matchId, applied);
-      const { values } = await publicDecrypt([kind, asset]);
-      return { kind: MUTATION_KINDS[Number(values[0])] as MutationKind, symbol: ASSET_ORDER[Number(values[1])] };
+      const handles = await Promise.all([0, 1, 2].map((k) => mutationHandles(matchId, k)));
+      const { values } = await publicDecrypt(handles.flat());
+      return [0, 1, 2].map((k) => ({ kind: MUTATION_KINDS[Number(values[2 * k])] as MutationKind, symbol: ASSET_ORDER[Number(values[2 * k + 1])] }));
     },
-    enabled: revealed > applied && applied < 3,
+    enabled: revealed === 3 && applied < 3,
     staleTime: Infinity,
     retry: 20,
     retryDelay: 2000,
@@ -132,23 +134,22 @@ export function useLiveDuel({
       const symbol = ASSET_ORDER[Number(match.mutationAssets[k])];
       return { at, kind, symbol, label: MUTATION_LABEL(kind, symbol, freezeSeconds), fired: true };
     }
-    if (k === applied && announced) {
-      return { ...announced, at, label: MUTATION_LABEL(announced.kind, announced.symbol, freezeSeconds), fired: false, announced: true };
-    }
+    const a = announcedAll?.[k];
+    if (a) return { ...a, at, label: MUTATION_LABEL(a.kind, a.symbol, freezeSeconds), fired: false, announced: true };
     return { at, kind: "DOUBLE", symbol: "?", label: "Encrypted mutation", fired: false };
   });
   const next = applied < 3 ? mutations[applied] : null;
   const frozenAsset = Number(match.frozenAsset);
   const frozen = frozenAsset !== NO_ASSET && now < Number(match.frozenUntil) ? ASSET_ORDER[frozenAsset] : undefined;
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
-  // A rebalance must land before the next mutation's scheduled time (the contract rejects it while
-  // a due mutation is unapplied); leave room for encryption + a Sepolia block or two.
-  // Measured on Sepolia: a rebalance is mined about one block (12 s) after it is signed.
+  // A rebalance is open from the green light and must land before the bell; leave room for the
+  // encryption + a Sepolia block (measured: mined about one block, 12 s, after it is signed).
   const REBALANCE_GUARD = 12;
   const nextMutationAt = applied < 3 ? startAt + offsets[applied] : Infinity;
-  const pendingMutation = applied < 3 && now >= nextMutationAt - REBALANCE_GUARD;
+  const onGrid = now < startAt;
+  const pendingMutation = onGrid;
   const mutationResolving = applied < 3 && now >= nextMutationAt;
-  const windowLeft = applied < 3 ? Math.max(0, nextMutationAt - REBALANCE_GUARD - now) : left;
+  const windowLeft = Math.max(0, left - REBALANCE_GUARD);
 
   // ---------------------------------------------------------------- my basket (decrypted)
   const [myWeights, setMyWeights] = useState<number[]>(() => toWeights(basket));
@@ -187,13 +188,13 @@ export function useLiveDuel({
   }, [address, matchId, match.lastRoundId, decrypt]);
 
   const segment = useMemo(() => {
-    if (!live || !checkpoint) return 0;
+    if (!live || !checkpoint || now < startAt) return 0;
     return ASSET_ORDER.reduce((acc, s, i) => {
       if (s === frozen) return acc;
       const r = marketRatio(checkpointMarket, s) - 1;
       return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
     }, 0);
-  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen, now < startAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
 
   // % move of every asset since the duel started (public market data)
@@ -258,9 +259,15 @@ export function useLiveDuel({
       items.push({ t, text: `${rival.name} rebalanced: you cannot see what changed`, tone: "info" }),
     );
     if (lead) items.push({ t: mutations[applied - 1]?.at ?? 0, text: lead === "me" ? "Beacon: you lead" : lead === "rival" ? `Beacon: ${rival.name} leads` : "Beacon: dead even", tone: "info" });
+    if (announcedAll)
+      items.push({
+        t: 0,
+        text: `Pit board, all three mutations decrypted: ${mutations.map((m) => `${m.label} at ${fmtClock(m.at)}`).join(", ")}`,
+        tone: "mutation",
+      });
     if (next?.announced && left > 0)
       items.push({
-        t: Math.max(0, next.at - (timing?.lead ?? 0)),
+        t: 0,
         text: mutationResolving ? `${next.label}: firing on chain…` : `Announced for ${fmtClock(next.at)}: ${next.label}`,
         tone: "mutation",
       });
@@ -268,7 +275,7 @@ export function useLiveDuel({
       items.push({ t: offsets[applied], text: `Mutation ${applied + 1}/3 is due: decrypting it on chain…`, tone: "mutation" });
     if (left === 0) items.push({ t: duration, text: "Bell! Encrypted comparison and payout on chain…", tone: "info" });
     return items.sort((a, b) => b.t - a.t);
-  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving, announced]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mutations, myRebalances, rivalRebalances, lead, left, duration, elapsed, rival.name, applied, mutationResolving, announcedAll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Toasts: when a mutation is announced (with its countdown), then when it fires
   const [toast, setToast] = useState<{ mutation: Mutation; title: string } | null>(null);
@@ -281,13 +288,13 @@ export function useLiveDuel({
       const t = setTimeout(() => setToast(null), 4500);
       return () => clearTimeout(t);
     }
-    if (announced && seenAnnounce.current < applied) {
+    if (announcedAll && seenAnnounce.current < applied) {
       seenAnnounce.current = applied;
       setToast({ mutation: mutations[applied], title: `Incoming at ${fmtClock(offsets[applied])}` });
       const t = setTimeout(() => setToast(null), 6000);
       return () => clearTimeout(t);
     }
-  }, [applied, announced]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [applied, announcedAll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- end of duel
   const ended = useRef(false);
@@ -305,7 +312,7 @@ export function useLiveDuel({
   const [rebalanceError, setRebalanceError] = useState<string | null>(null);
   // A rebalance prepared while a mutation resolves is queued and sent as soon as it lands.
   const [queued, setQueued] = useState<BasketLeg[] | null>(null);
-  const canEdit = myRebalances < MAX_REBALANCES && left > 0 && !rebalancing && !queued;
+  const canEdit = myRebalances < MAX_REBALANCES && windowLeft > 0 && !rebalancing && !queued;
   const sendRebalance = async (legs: BasketLeg[]) => {
     if (!address) return;
     setRebalanceError(null);
@@ -385,7 +392,7 @@ export function ScoreChart({
   duration: number;
   mutations: (Mutation & { fired: boolean; announced?: boolean })[];
 }) {
-  const DUEL_SECONDS = duration || 300;
+  const DUEL_SECONDS = duration || 60;
   const MUTATIONS = mutations;
   const W = 1000;
   const H = 220;
