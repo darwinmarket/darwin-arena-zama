@@ -5,17 +5,18 @@ import { HardhatRuntimeEnvironment } from "hardhat/types";
 export const TABLE_STAKES = [1_000_000, 5_000_000, 20_000_000];
 
 /**
- * Duel timing. The draft is longer than the 60 s of the original design because on Sepolia a
- * basket needs a relayer encryption, a wallet signature and a 12 s block.
+ * Duel timing: a one minute race. The draft stays at 90 s because on Sepolia a basket needs a
+ * relayer encryption, a wallet signature and a 12 s block. The three mutations become publicly
+ * decryptable when the second basket locks; the 15 s starting grid covers most of the ~30 s the
+ * KMS needs, so they are announced early in the race, before the first one is due at 0:20.
  */
 export const TIMING = {
   draftSeconds: Number(process.env.DRAFT_SECONDS ?? 90),
-  duelSeconds: Number(process.env.DUEL_SECONDS ?? 300),
-  freezeSeconds: 30,
-  settleGrace: 180,
-  mutationOffsets: [60, 150, 240],
-  // the KMS needs ~30 s to publicly decrypt a revealed mutation: reveal it 40 s ahead so it fires on time
-  revealLead: Number(process.env.REVEAL_LEAD ?? 40),
+  duelSeconds: Number(process.env.DUEL_SECONDS ?? 60),
+  freezeSeconds: 10,
+  settleGrace: 60,
+  mutationOffsets: [20, 35, 50],
+  gridSeconds: Number(process.env.GRID_SECONDS ?? 15),
 };
 
 /** Zama Protocol confidential token registry ("Wrappers Registry") on Sepolia. */
@@ -95,5 +96,5 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
 };
 
 export default func;
-func.id = "deploy_darwin_arena_v6";
+func.id = "deploy_darwin_arena_v7";
 func.tags = ["DarwinArena"];
