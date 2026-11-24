@@ -3,7 +3,7 @@
 // Playable mock of the race on Wall Street, shortened to one minute for demos.
 // Prices and the rival are simulated here; in the real game everything comes from the match on
 // chain (components/race/RaceDuel.tsx), the rival's score stays encrypted and a race lasts what
-// the contract says (five minutes on Sepolia).
+// the contract says (endAt - startAt).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GiScales } from "react-icons/gi";
 import { GameTimer } from "@/components/game/GameTimer";
