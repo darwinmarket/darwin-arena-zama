@@ -55,6 +55,7 @@ export class Keeper {
     this.scanned = count;
 
     let busy = false;
+    let mutationSoon = false;
     const work: bigint[] = [];
     for (const id of this.active) {
       const m = await this.arena.getMatch(id);
@@ -64,11 +65,10 @@ export class Keeper {
         continue;
       }
       if (status === Status.Drafting || status === Status.Live) busy = true;
+      const k = Number(m.mutationsApplied);
+      if (status === Status.Live && k < 3 && now >= Number(m.startAt) + this.offsets[k] - 14) mutationSoon = true;
       work.push(id);
     }
-
-    const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
-    if (now - this.lastPush >= interval) await this.pushPrices(now);
 
     // Matches advance in parallel: the nonce manager hands out nonces in order, receipts are
     // awaited concurrently, so many simultaneous duels do not queue behind each other.
@@ -84,6 +84,23 @@ export class Keeper {
       }),
     );
     if (failed) this.signer.reset();
+
+    // prices after the duties: a due mutation or the bell must not wait behind a price push
+    const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
+    if (!mutationSoon && now - this.lastPush >= interval) await this.pushPrices(now);
+  }
+
+  /** KMS decryptions started ahead (mutations are decryptable from the lock), keyed by handles. */
+  private decrypts = new Map<string, ReturnType<typeof publicDecrypt>>();
+  private prefetch(handles: string[]) {
+    const key = handles.join(",");
+    let p = this.decrypts.get(key);
+    if (!p) {
+      p = publicDecrypt(handles);
+      p.catch(() => this.decrypts.delete(key));
+      this.decrypts.set(key, p);
+    }
+    return p;
   }
 
   /**
@@ -131,10 +148,22 @@ export class Keeper {
       const start = Number(m.startAt);
       const revealed = Number(m.mutationsRevealed);
       const applied = Number(m.mutationsApplied);
-      // all three mutations are publicly decryptable from the lock: apply each one at its time
+      // all three mutations are publicly decryptable from the lock: decrypt them ahead, apply each
+      // one at its time
+      for (let k = applied; k < revealed; k++) {
+        const [kh, ah] = await this.arena.mutationHandles(id, k);
+        const fresh = !this.decrypts.has([kh, ah].join(","));
+        const p = this.prefetch([kh, ah]);
+        if (fresh)
+          p.then(
+            () => log("keeper", `match ${id}: mutation ${k} decrypted by the KMS at ${Math.floor(Date.now() / 1000) - start}s`),
+            (e) => log("keeper", `match ${id}: mutation ${k} not decrypted yet at ${Math.floor(Date.now() / 1000) - start}s (${short(e).slice(0, 60)})`),
+          );
+      }
       if (applied < revealed && now >= start + this.offsets[applied]) {
         const [kindH, assetH] = await this.arena.mutationHandles(id, applied);
-        const { values, proof } = await publicDecrypt([kindH, assetH]);
+        const { values, proof } = await this.prefetch([kindH, assetH]);
+        log("keeper", `match ${id}: applying mutation ${applied} at ${Math.floor(Date.now() / 1000) - start}s`);
         await send(this.arena, "applyMutation", id, values[0], values[1], proof);
         log("keeper", `match ${id}: mutation ${applied} applied (kind ${values[0]}, asset ${values[1]})`);
         return;

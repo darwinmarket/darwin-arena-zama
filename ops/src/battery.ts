@@ -278,8 +278,8 @@ async function runDuel(wave: number, sc: Scenario, A: Player, B: Player): Promis
         const now = Number((await provider.getBlock("latest"))!.timestamp);
         const start = Number(m.startAt);
         const applied = Number(m.mutationsApplied);
-        // quiet windows between mutations (rebalances are refused while one is due)
-        const inWindow = (applied === 1 && now <= start + 150 - 35) || (applied === 2 && now <= start + 240 - 35);
+        // after the first mutation, well before the bell (rebalances open at the green light)
+        const inWindow = applied >= 1 && now >= start && now <= Number(m.endAt) - 20;
         const frozen = Number(m.frozenAsset) !== 255 && now < Number(m.frozenUntil);
         if (inWindow && !frozen) {
           await Promise.all(
