@@ -4,13 +4,13 @@
 // locally on demand, player) and menu on the right. Same look as the home page: dark glass, cyan
 // sight corners, display font, Gi icons.
 import Link from "next/link";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { GiCash, GiPadlock, GiPadlockOpen, GiPowerButton, GiWallet } from "react-icons/gi";
 import { DarwinMark } from "@/components/brand/DarwinMark";
 import { Corners, GLASS } from "@/components/game/Hud";
 import { faucet, friendlyError } from "@/lib/chain/arena";
 import { CHAIN, IS_LOCAL } from "@/lib/chain/config";
-import { useCusdcBalance, useInvalidate, useWallet } from "@/lib/chain/hooks";
+import { CONNECT_EVENT, useCusdcBalance, useInvalidate, useWallet } from "@/lib/chain/hooks";
 import { useProfile } from "@/lib/store";
 
 /** Petite action du dock (faucets) : icône + libellé, s'allume au survol */
@@ -46,7 +46,13 @@ function DockAction({
 }
 
 export function TopBar() {
-  const { isConnected, wrongChain, connect, switchChain, disconnect, connecting } = useWallet();
+  const { isConnected, wrongChain, connect, connectWith, wallets, walletName, switchChain, disconnect, connecting } = useWallet();
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    const open = () => setPicking(true);
+    window.addEventListener(CONNECT_EVENT, open);
+    return () => window.removeEventListener(CONNECT_EVENT, open);
+  }, []);
   const { me } = useProfile();
   const balance = useCusdcBalance();
   const invalidate = useInvalidate();
@@ -54,7 +60,7 @@ export function TopBar() {
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
   const toast = (text: string, ok: boolean) => {
     setNote({ text, ok });
-    setTimeout(() => setNote((n) => (n?.text === text ? null : n)), 4500);
+    setTimeout(() => setNote((n) => (n?.text === text ? null : n)), ok ? 4500 : 9000);
   };
 
   const run = async (fn: () => Promise<unknown>, done?: string) => {
@@ -88,13 +94,30 @@ export function TopBar() {
             </span>
           </button>
         ) : wrongChain ? (
-          <button
-            onClick={() => run(switchChain)}
-            className={`${GLASS} rounded-2xl border-[#ff3b5c]/60 px-4 py-2.5 font-display text-sm font-bold uppercase tracking-widest text-[#ff8aa0]`}
-          >
-            <Corners color="#ff3b5c" />
-            Switch to {CHAIN.name}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={async () => {
+                try {
+                  await switchChain();
+                } catch (e) {
+                  toast((e as Error).message?.startsWith("Phantom") ? (e as Error).message : friendlyError(e), false);
+                }
+              }}
+              title={walletName ? `Ask ${walletName} to switch to ${CHAIN.name}` : undefined}
+              className={`${GLASS} rounded-2xl border-[#ff3b5c]/60 px-4 py-2.5 font-display text-sm font-bold uppercase tracking-widest text-[#ff8aa0]`}
+            >
+              <Corners color="#ff3b5c" />
+              Switch to {CHAIN.name}
+            </button>
+            <button
+              onClick={() => disconnect()}
+              title={`Disconnect ${walletName ?? "this wallet"}`}
+              aria-label="Disconnect"
+              className={`${GLASS} grid h-[46px] w-[46px] place-items-center rounded-2xl text-[#ff3b5c] transition hover:border-[#ff3b5c]/60`}
+            >
+              <GiPowerButton className="text-lg" />
+            </button>
+          </div>
         ) : (
           <div className={`${GLASS} flex items-center rounded-2xl p-1`}>
             <Corners />
@@ -146,6 +169,34 @@ export function TopBar() {
               </span>
               <span className="hidden font-display text-sm font-bold tracking-wide md:inline">{me.name}</span>
             </button>
+          </div>
+        )}
+
+        {/* Wallet picker: every wallet the browser announces (EIP-6963) */}
+        {picking && !isConnected && (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setPicking(false)}>
+            <div className={`${GLASS} arena-pop relative w-full max-w-sm rounded-3xl p-6`} onClick={(e) => e.stopPropagation()}>
+              <Corners />
+              <div className="font-display text-xs font-bold uppercase tracking-[0.3em] text-[#2de2ff]">Ethereum {CHAIN.name}</div>
+              <h2 className="mt-1 font-display text-2xl font-bold uppercase">Pick a wallet</h2>
+              <div className="mt-4 space-y-2">
+                {wallets.length === 0 && <p className="text-sm text-white/60">No browser wallet found. Install MetaMask or Rabby.</p>}
+                {wallets.map((w) => (
+                  <button
+                    key={w.id}
+                    onClick={async () => {
+                      setPicking(false);
+                      await run(() => connectWith(w.id));
+                    }}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-left font-display font-bold tracking-wide transition hover:border-[#2de2ff]/60 hover:bg-white/[0.08]"
+                  >
+                    {w.icon ? <img src={w.icon} alt="" className="h-7 w-7 rounded-lg" /> : <GiWallet className="h-7 w-7 text-[#ffc861]" />}
+                    {w.name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-4 text-xs text-white/45">Phantom reaches Sepolia only with Testnet mode on (Settings, Developer settings). MetaMask and Rabby work as is.</p>
+            </div>
           </div>
         )}
 
