@@ -53,7 +53,7 @@ export const roundSource = (roundId: bigint) => readContract(wagmiConfig, { ...o
 // ---------------------------------------------------------------- errors
 
 const FRIENDLY: Record<string, string> = {
-  FaucetCooldown: "Faucet: one claim per hour per wallet",
+  FaucetCooldown: "Faucet busy, try again in a moment",
   AlreadyWaiting: "You are already waiting at this table",
   WrongStatus: "This match has already moved on (someone was faster): refreshing",
   NotPlayer: "You are not a player of this match",
@@ -122,7 +122,7 @@ async function send(request: WriteRequest, onBroadcast?: () => void, minGas = 0n
 }
 
 /**
- * +100 test cUSDC: the browser's delegate key claims for the player (no wallet prompt) when it has
+ * +1000 test cUSDC (no limit, click as often as you like): the browser's delegate key claims for the player (no wallet prompt) when it has
  * gas, otherwise the player's wallet claims.
  */
 export async function faucet() {

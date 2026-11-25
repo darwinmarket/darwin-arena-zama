@@ -41,8 +41,8 @@ export const PYTH_FEEDS = [
   "0x84c2dde9633d93d1bcad84e7dc41c9d56578b7ec52fabedc1f335d673df0a7c1",
 ];
 
-const FAUCET_AMOUNT = 100_000_000; // 100 USDC (6 decimals)
-const FAUCET_COOLDOWN = 3600;
+const FAUCET_AMOUNT = 1_000_000_000; // 1000 USDC (6 decimals)
+const FAUCET_COOLDOWN = 0; // test tokens: claim as often as you like
 
 const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
   const { deployer } = await hre.getNamedAccounts();
