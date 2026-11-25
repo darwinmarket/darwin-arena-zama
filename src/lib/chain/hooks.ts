@@ -2,6 +2,7 @@
 
 // React hooks over the arena: wallet, confidential balance, profiles, live match state, prices.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { delegateClients } from "./sessionKey";
 import { handleOf } from "@/lib/handles";
 import { useCallback, useEffect, useState } from "react";
 import type { Hex } from "viem";
@@ -64,12 +65,31 @@ export function useWallet() {
   };
 }
 
-/** Decrypts handles owned by the connected wallet (one EIP-712 signature per day). */
+/**
+ * Decrypts the player's own values. Match values (basket, score) are also readable by the match's
+ * delegate key (v8), which signs its decryption session itself: no prompt. Anything else (the
+ * cUSDC balance, an older match) falls back to the wallet (one EIP-712 signature per day).
+ */
 export function useDecrypt() {
   const { address } = useAccount();
   return useCallback(
     async (items: { handle: string; contract: string }[]) => {
       if (!address) throw new Error("connect a wallet first");
+      const d = delegateClients(false);
+      if (d && items.every((i) => i.contract.toLowerCase() === ADDRESSES.DarwinArena.toLowerCase())) {
+        try {
+          return await userDecrypt(d.account.address, (typed) =>
+            d.account.signTypedData({
+              domain: typed.domain,
+              types: { UserDecryptRequestVerification: [...typed.types.UserDecryptRequestVerification] },
+              primaryType: "UserDecryptRequestVerification",
+              message: typed.message,
+            } as Parameters<typeof d.account.signTypedData>[0]),
+          items);
+        } catch {
+          // not this delegate's match: the wallet decrypts
+        }
+      }
       return userDecrypt(address, arena.signDecryptSession, items);
     },
     [address],

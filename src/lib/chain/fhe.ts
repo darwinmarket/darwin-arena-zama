@@ -15,6 +15,7 @@ export interface Eip712 {
 }
 interface EncryptedInput {
   add8(v: number | bigint): EncryptedInput;
+  add64(v: number | bigint): EncryptedInput;
   encrypt(): Promise<{ handles: Uint8Array[]; inputProof: Uint8Array }>;
 }
 export interface FheInstance {
@@ -113,6 +114,12 @@ export async function encryptBasket(user: string, weights: number[]) {
     ],
     proof: toHex(enc.inputProof),
   };
+}
+
+/** Encrypts a stake amount (6 decimals) for the stake token, bound to `user` (the sender). */
+export async function encryptStake(user: string, amount: bigint) {
+  const enc = await (await getFhe()).createEncryptedInput(ADDRESSES.StakeToken, user).add64(amount).encrypt();
+  return { handle: toHex(enc.handles[0]), proof: toHex(enc.inputProof) };
 }
 
 // ---------------------------------------------------------------- user decryption session

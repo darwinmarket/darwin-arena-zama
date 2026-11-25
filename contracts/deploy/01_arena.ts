@@ -96,5 +96,5 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
 };
 
 export default func;
-func.id = "deploy_darwin_arena_v7";
+func.id = "deploy_darwin_arena_v8";
 func.tags = ["DarwinArena"];

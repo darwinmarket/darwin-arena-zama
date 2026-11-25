@@ -34,11 +34,21 @@ contract ArenaFaucet {
     }
 
     function claim() external {
-        uint256 last = lastClaim[msg.sender];
+        _claim(msg.sender);
+    }
+
+    /// @notice Claims for `account` (test tokens only, same cooldown): lets a player's browser key
+    ///         top them up without a wallet prompt.
+    function claimFor(address account) external {
+        _claim(account);
+    }
+
+    function _claim(address account) private {
+        uint256 last = lastClaim[account];
         if (last != 0 && block.timestamp < last + cooldown) revert FaucetCooldown(last + cooldown);
-        lastClaim[msg.sender] = block.timestamp;
+        lastClaim[account] = block.timestamp;
         underlying.mint(address(this), amount);
-        wrapper.wrap(msg.sender, amount);
-        emit Claimed(msg.sender, amount);
+        wrapper.wrap(account, amount);
+        emit Claimed(account, amount);
     }
 }

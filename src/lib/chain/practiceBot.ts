@@ -6,13 +6,13 @@
 // wrapped into Zama's cUSDCMock), joins the player's table, submits an encrypted basket through
 // the relayer SDK exactly like a human, and sometimes rebalances. It signs its own transactions.
 import { sendTransaction, waitForTransactionReceipt } from "@wagmi/core";
-import { parseEther, parseEventLogs, type Hex, type Log } from "viem";
+import { encodeAbiParameters, parseEther, parseEventLogs, zeroAddress, type Hex, type Log } from "viem";
 import { asset } from "@/lib/asset";
 import { privateKeyToAccount } from "viem/accounts";
 import { ArenaFaucetAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
 import { ADDRESSES, CHAIN, MatchStatus } from "./config";
 import { JOIN_GAS } from "./arena";
-import { encryptBasket } from "./fhe";
+import { encryptBasket, encryptStake } from "./fhe";
 import { sessionClients, sessionWrite } from "./sessionKey";
 import { wagmiConfig } from "./wagmi";
 
@@ -20,7 +20,7 @@ const KEY = `darwin-arena:practice-bot:${CHAIN.id}`;
 export const PRACTICE_BOT_NAME = "Practice Bot";
 
 /** Asks the server drip for test gas (no wallet prompt). True when a transfer was sent. */
-async function dripGas(address: Hex): Promise<boolean> {
+export async function dripGas(address: Hex): Promise<boolean> {
   try {
     const res = await fetch(asset("/api/gas"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) });
     const body = (await res.json()) as { ok?: boolean; funded?: boolean };
@@ -62,7 +62,7 @@ export function practiceBot() {
       return (await pub.getBalance({ address: account.address })) >= MIN_GAS;
     },
 
-    /** Gas, stake from the faucet, arena approval, name. Each step is skipped once done. */
+    /** Gas, stake from the faucet, name. Each step is skipped once done (v8: no arena approval). */
     async prepare(onStep: (s: string) => void, fund = true) {
       if (fund) await this.fundGas(onStep);
       const last = (await read(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, "lastClaim", [account.address])) as bigint;
@@ -70,18 +70,17 @@ export function practiceBot() {
         onStep("Practice bot claims test cUSDC…");
         await write(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, "claim");
       }
-      const approved = (await read(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, "isOperator", [account.address, ADDRESSES.DarwinArena])) as boolean;
-      if (!approved) {
-        onStep("Practice bot approves the arena…");
-        await write(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, "setOperator", [ADDRESSES.DarwinArena, Math.floor(Date.now() / 1000) + 30 * 86_400]);
-      }
       const profile = (await read(ADDRESSES.DarwinArena, DarwinArenaAbi, "getProfile", [account.address])) as { name: string };
       if (profile.name !== PRACTICE_BOT_NAME) await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "setName", [PRACTICE_BOT_NAME]);
     },
 
     /** Takes a seat; returns the match id it landed in. */
     async join(table: number): Promise<bigint> {
-      const receipt = (await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "joinTable", [table], JOIN_GAS)) as { logs: Log[] };
+      // its own encrypted stake as a transfer-and-call, like a player (no delegate: it plays itself)
+      const stake = ((await read(ADDRESSES.DarwinArena, DarwinArenaAbi, "tableStakes")) as readonly bigint[])[table];
+      const { handle, proof } = await encryptStake(account.address, stake);
+      const data = encodeAbiParameters([{ type: "uint8" }, { type: "address" }], [table, zeroAddress]);
+      const receipt = (await write(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, "confidentialTransferAndCall", [ADDRESSES.DarwinArena, handle, proof, data], JOIN_GAS)) as { logs: Log[] };
       const [ev] = parseEventLogs({ abi: DarwinArenaAbi, logs: receipt.logs, eventName: ["MatchCreated", "MatchJoined"] });
       return ev ? ev.args.id : 0n;
     },

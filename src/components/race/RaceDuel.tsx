@@ -189,7 +189,7 @@ export function RaceDuel({
             >
               <Corners color="#ffc861" />
               <span className="flex items-center gap-2 font-display text-base font-bold uppercase tracking-wider text-[#ffc861]">
-                <GiScales className="h-5 w-5" /> {d.rebalancing ? "Confirm in wallet…" : d.queued ? "Queued…" : d.pendingMutation ? "Prepare" : "Rebalance"}
+                <GiScales className="h-5 w-5" /> {d.rebalancing ? "Encrypting…" : d.queued ? "Queued…" : d.pendingMutation ? "Prepare" : "Rebalance"}
               </span>
               <span className="flex gap-1.5">
                 {Array.from({ length: MAX_REBALANCES }, (_, i) => (

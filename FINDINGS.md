@@ -123,3 +123,32 @@ Measured on Sepolia with the v7 contract (battery runs, keeper and autopilot sha
   4. The gas estimate ran on a public node that had not yet seen the previous apply. It failed, and the retry missed a block. `applyMutation` now uses fixed gas.
 - Blocks sit on a fixed 12 s slot grid. Each mutation is now sent 8 s before the first slot at or after its time.
 - Result (duels #49, #50): 0:20 -> 0:21, 0:35 -> 0:45, 0:50 -> 0:57, each in the first block past its time. On screen a decrypted mutation fires at its exact time; the contract counts it from there.
+
+## F31: one signature per match (contract v8)
+
+A first game used to cost nine prompts:
+- network switch
+- faucet
+- operator approval
+- session-key gas
+- handle
+- stake
+- basket
+- decryption signature
+- rebalances
+
+A player who signed the basket late lost by forfeit (race #52).
+
+v8 cuts a match down to a single prompt, the stake:
+
+- **Stake:** `confidentialTransferAndCall(arena, encryptedStake, proof, abi.encode(table, delegate))` on Zama's cUSDCMock (its implementation exposes it). There is no operator approval. The arena's `onConfidentialTransferReceived` seats the player. A transfer that is not exactly the stake is refunded by the token and leaves the seat unfunded.
+- **Delegate:** the delegate key lives in the player's browser. It may submit the basket, rebalance, leave an open table, and decrypt the player's weights and score (ACL), signing its own decryption session.
+- **Test gas** for the browser keys comes from a server drip (`/api/gas`).
+- **Faucet:** it gets `claimFor`, so the "+100 cUSDC" button costs no prompt either.
+- **Handle:** a default handle is derived from the address.
+- **Practice bot:** it stakes with the same transfer-and-call.
+
+What still asks the wallet:
+- connecting it;
+- decrypting the cUSDC balance, which the token's ACL only grants the holder;
+- minting a won basket.
