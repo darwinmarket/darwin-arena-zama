@@ -10,7 +10,7 @@ import { RankEmblem } from "@/components/game/emblems";
 import { Corners, GLASS } from "@/components/game/Hud";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { MUTATION_ART } from "@/components/play/Duel";
-import { pct } from "@/components/ui";
+import { pctFine } from "@/components/ui";
 import type { BasketLeg, MutationKind, Player } from "@/lib/types";
 
 export const ME = "#2de2ff";
@@ -54,7 +54,7 @@ export function Driver({ player, score, color, lead, mirrored }: { player: Playe
           </div>
         ) : (
           <div className="font-display text-3xl font-bold leading-none tabular-nums" style={{ color: up ? "#3dff8a" : "#ff3b5c", textShadow: `0 0 18px ${up ? "#3dff8a" : "#ff3b5c"}55` }}>
-            {pct(score)}
+            {pctFine(score)}
           </div>
         )}
       </div>
@@ -103,7 +103,7 @@ export function CarTag({ name, score, color, lead, you }: { name: string; score:
         {score === null ? (
           <GiPadlock className="h-3.5 w-3.5 text-white/60" />
         ) : (
-          <span className={`tabular-nums ${score >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pct(score)}</span>
+          <span className={`tabular-nums ${score >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pctFine(score)}</span>
         )}
       </div>
       <span className="h-2 w-px" style={{ background: color }} />
@@ -186,7 +186,7 @@ export function BasketStrip({ title, basket, moves, color, frozen, doubled, mirr
               {isD && <span className="absolute -top-2 right-0 rounded bg-[#ffc861] px-1 font-display text-[9px] font-bold text-[#1a0c02]">x2</span>}
               <TokenCoin symbol={l.symbol} size={28} glow={false} />
               <span className="mt-1 font-display text-[10px] font-bold text-white/60">{l.weight}%</span>
-              <span className={`font-display text-xs font-bold tabular-nums ${isF ? "text-[#7fe9ff]" : mv >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{isF ? "ice" : pct(mv)}</span>
+              <span className={`font-display text-xs font-bold tabular-nums ${isF ? "text-[#7fe9ff]" : mv >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{isF ? "ice" : pctFine(mv)}</span>
             </div>
           );
         })}
@@ -278,7 +278,7 @@ export function ResultCard({ win, my, opp, onAgain }: { win: boolean; my: number
               <div className="font-display text-[10px] font-bold uppercase tracking-[0.3em]" style={{ color: x.c }}>
                 {x.l}
               </div>
-              <div className={`font-display text-3xl font-bold tabular-nums ${x.v >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pct(x.v)}</div>
+              <div className={`font-display text-3xl font-bold tabular-nums ${x.v >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pctFine(x.v)}</div>
             </div>
           ))}
         </div>

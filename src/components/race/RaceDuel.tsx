@@ -22,7 +22,7 @@ import {
 } from "@/components/play/Duel";
 import { BasketStrip, BeaconPill, CarTag, Driver, FinishFlash, ME, MutationBanner, OPP, RaceTrack, StartLights, type RaceMutation } from "@/components/race/RaceHud";
 import { RaceScene, type RacePhase, type RaceState } from "@/components/race/RaceScene";
-import { pct } from "@/components/ui";
+import { pctFine } from "@/components/ui";
 import type { OnChainMatch } from "@/lib/chain/arena";
 import { ASSET_ORDER } from "@/lib/chain/config";
 import { MAX_REBALANCES } from "@/lib/mock";
@@ -58,7 +58,10 @@ export function RaceDuel({
   }, []);
   const d = useLiveDuel({ matchId, match, basket, onEnd: onBell });
   const { me, rival, startAt, duration, elapsed, left, lead, mutations, next, now } = d;
-  const diff = beaconDiff(lead);
+  // the rival's score is encrypted: until a beacon, the race reads your live score against a flat
+  // rival (your car pulls ahead or drops back as your basket moves); after a beacon, the leader is
+  // known and the gap keeps your live magnitude
+  const diff = lead ? Math.sign(beaconDiff(lead)) * Math.max(Math.abs(d.my), BEACON_GAP / 2) : d.my;
 
   const [count, setCount] = useState(3);
   const state = useRef<RaceState>({ phase: "intro", t: 0, total: duration || 60, diff: 0, flash: null });
@@ -275,7 +278,7 @@ function EncryptedStrip({ name, moves, frozen, doubled }: { name: string; moves:
               {doubled.includes(s) && <span className="absolute -top-2 right-0 rounded bg-[#ffc861] px-1 font-display text-[9px] font-bold text-[#1a0c02]">x2</span>}
               <TokenCoin symbol={s} size={24} glow={false} />
               <span className="mt-1 font-mono text-[10px] text-white/40">??%</span>
-              <span className={`font-display text-[11px] font-bold tabular-nums ${isF ? "text-[#7fe9ff]" : mv >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{isF ? "ice" : pct(mv)}</span>
+              <span className={`font-display text-[11px] font-bold tabular-nums ${isF ? "text-[#7fe9ff]" : mv >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{isF ? "ice" : pctFine(mv)}</span>
             </div>
           );
         })}

@@ -283,7 +283,9 @@ export function useMarketAt(ts?: number) {
       );
       return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, rows[i]]));
     },
-    enabled: ts !== undefined && ts > 0,
+    // only once that second is in the past: asked during the starting grid, Binance has no candle
+    // yet, and the empty answer would be cached for the whole race (score stuck at 0)
+    enabled: ts !== undefined && ts > 0 && ts < Math.floor(Date.now() / 1000) - 1,
     staleTime: Infinity,
   });
 }
