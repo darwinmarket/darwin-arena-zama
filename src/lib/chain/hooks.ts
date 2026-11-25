@@ -16,19 +16,52 @@ import { ADDRESSES } from "./config";
 
 // ---------------------------------------------------------------- wallet
 
+/** Event that opens the wallet picker. */
+export const CONNECT_EVENT = "darwin-arena:connect";
+
 export function useWallet() {
   const { address, isConnected, chainId } = useAccount();
+  const { connector: active } = useAccount();
   const { connectAsync, connectors, isPending } = useConnect();
   const { disconnect } = useDisconnect();
   const { switchChainAsync } = useSwitchChain();
   const wrongChain = isConnected && chainId !== CHAIN.id;
+  // wallets announced by the browser (EIP-6963): MetaMask, Rabby, Phantom... The generic
+  // "Injected" entry is whatever owns window.ethereum (often Phantom): shown only when alone.
+  const wallets = connectors.some((c) => c.type !== "injected" || c.id !== "injected") ? connectors.filter((c) => c.id !== "injected") : connectors;
+  /** Opens the wallet picker (TopBar), which connects the chosen wallet. */
   const connect = useCallback(async () => {
-    const connector = connectors[0];
-    if (!connector) throw new Error("No browser wallet found. Install MetaMask or Rabby.");
-    await connectAsync({ connector, chainId: CHAIN.id });
-  }, [connectAsync, connectors]);
-  const switchChain = useCallback(() => switchChainAsync({ chainId: CHAIN.id }), [switchChainAsync]);
-  return { address: address as Hex | undefined, isConnected, wrongChain, connect, disconnect, switchChain, connecting: isPending };
+    window.dispatchEvent(new Event(CONNECT_EVENT));
+  }, []);
+  const connectWith = useCallback(
+    async (id: string) => {
+      const connector = connectors.find((c) => c.id === id) ?? connectors[0];
+      if (!connector) throw new Error("No browser wallet found. Install MetaMask or Rabby.");
+      await connectAsync({ connector, chainId: CHAIN.id });
+    },
+    [connectAsync, connectors],
+  );
+  const switchChain = useCallback(async () => {
+    try {
+      await switchChainAsync({ chainId: CHAIN.id });
+    } catch (e) {
+      if (/phantom/i.test(active?.name ?? ""))
+        throw new Error("Phantom only reaches Sepolia in Testnet mode: Settings > Developer settings > Testnet mode. Or disconnect and pick MetaMask or Rabby.");
+      throw e;
+    }
+  }, [switchChainAsync, active]);
+  return {
+    address: address as Hex | undefined,
+    isConnected,
+    wrongChain,
+    connect,
+    connectWith,
+    wallets: wallets.map((c) => ({ id: c.id, name: c.name, icon: c.icon })),
+    walletName: active?.name,
+    disconnect,
+    switchChain,
+    connecting: isPending,
+  };
 }
 
 /** Decrypts handles owned by the connected wallet (one EIP-712 signature per day). */
