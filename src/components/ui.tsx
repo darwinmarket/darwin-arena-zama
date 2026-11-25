@@ -162,5 +162,6 @@ export function StatTile({
 // Two decimals: a short duel moves baskets by tenths of a percent, so one decimal hid it.
 export const pct = (n: number) =>
   Number.isNaN(n) ? "??" : Math.abs(n) < 0.005 ? "0.00%" : `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
-/** Precise percentage for scores: 5-minute duels are often decided by hundredths of a percent. */
-export const pctFine = pct;
+/** Precise percentage for live race numbers: a one minute race moves by thousandths of a percent. */
+export const pctFine = (n: number) =>
+  Number.isNaN(n) ? "??" : Math.abs(n) < 0.0005 ? "0.000%" : `${n > 0 ? "+" : ""}${n.toFixed(3)}%`;

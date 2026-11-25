@@ -81,7 +81,7 @@ export function useLiveDuel({
   const decrypt = useDecrypt();
   const now = useNow();
   const { data: timing } = useArenaTiming();
-  const { data: live } = useLivePrices(3000);
+  const { data: live } = useLivePrices(2000);
   const { data: start } = useRoundPrices(match.startRoundId);
   const { data: checkpoint } = useRoundPrices(match.lastRoundId);
   const { data: oracleStatus } = useOracleStatus();
