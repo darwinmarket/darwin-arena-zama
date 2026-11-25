@@ -221,13 +221,14 @@ export function useArenaTiming() {
   return useQuery({
     queryKey: ["timing"],
     queryFn: async () => {
-      const [offsets, freeze, grace, grid] = await Promise.all([
+      const [offsets, freeze, grace, grid, draft] = await Promise.all([
         arena.mutationOffsets(),
         arena.freezeSeconds(),
         arena.settleGrace(),
         arena.gridSeconds(),
+        arena.draftSeconds(),
       ]);
-      return { offsets: offsets.map(Number), freeze: Number(freeze), grace: Number(grace), grid: Number(grid) };
+      return { offsets: offsets.map(Number), freeze: Number(freeze), grace: Number(grace), grid: Number(grid), draft: Number(draft) };
     },
     staleTime: Infinity,
   });

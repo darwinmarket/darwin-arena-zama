@@ -44,11 +44,15 @@ export default function PlayPage() {
   }, [active.data, matchId]);
 
   const status = match ? Number(match.status) : MatchStatus.None;
+  // the 3-2-1 after matchmaking only plays once: a draft already under way stays on the draft even
+  // if this page lost its state (a remount sent a live draft back to the lobby in a test)
+  const draftStarted = !!match && status === MatchStatus.Drafting && Date.now() / 1000 > Number(match.draftDeadline) - (timing?.draft ?? 90) + 4;
+  const introSeen = introDone || draftStarted;
   const step: Step =
     !match || status === MatchStatus.Open || status === MatchStatus.Cancelled || status === MatchStatus.None
       ? "lobby"
       : status === MatchStatus.Drafting
-        ? introDone
+        ? introSeen
           ? "draft"
           : "lobby"
         : status === MatchStatus.Live && !outcome

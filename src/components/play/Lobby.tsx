@@ -52,7 +52,8 @@ export function Lobby({
   const rival = rivalAddress ? toPlayer(rivalAddress, rivalProfile) : null;
 
   useEffect(() => {
-    if (match) setStake(STAKES[match.table]);
+    // follow the player's own match (resume after a reload), never while a stake is being sent
+    if (match && pending === null && Number(match.status) <= MatchStatus.Drafting) setStake(STAKES[Number(match.table)]);
   }, [match]);
 
   useEffect(() => {
