@@ -11,6 +11,7 @@
 // des positions dans l'image (1376 x 768).
 import { asset } from "@/lib/asset";
 import { useEffect, useRef, useState } from "react";
+import { useLivePrices } from "@/lib/chain/hooks";
 import { ASSETS } from "@/lib/mock";
 
 const IMG_W = 1376;
@@ -224,23 +225,17 @@ export function StreetBackground({ dim = 0.35, entering = false }: { dim?: numbe
   );
 }
 
-/** Deux lignes de cotations qui défilent, prix en marche aléatoire (à brancher sur l'oracle). */
+/** Deux lignes de cotations qui défilent : prix live du marché (milieux Binance, GBP Kraken), variation depuis l'ouverture de la page. */
 function Ticker({ style, reverse }: { style: React.CSSProperties; reverse?: boolean }) {
-  const [prices, setPrices] = useState(() => ASSETS.map((a) => ({ s: a.symbol, p: a.price, c: a.change24h })));
-
-  useEffect(() => {
-    const id = setInterval(
-      () =>
-        setPrices((ps) =>
-          ps.map((x) => {
-            const d = (Math.random() - 0.5) * 0.6;
-            return { ...x, p: x.p * (1 + d / 100), c: +(x.c + d).toFixed(2) };
-          }),
-        ),
-      1500,
-    );
-    return () => clearInterval(id);
-  }, []);
+  const { data: live } = useLivePrices(5000);
+  const first = useRef<Record<string, number> | null>(null);
+  if (live && !first.current && Object.values(live).every((v) => Number.isFinite(v))) first.current = live;
+  const prices = ASSETS.map((a) => {
+    const p = live?.[a.symbol];
+    const p0 = first.current?.[a.symbol];
+    if (!p || !Number.isFinite(p)) return { s: a.symbol, p: a.price, c: 0 };
+    return { s: a.symbol, p, c: p0 ? +(((p / p0 - 1) * 100).toFixed(3)) : 0 };
+  });
 
   const fmt = (p: number) => (p < 0.01 ? p.toExponential(2) : p < 10 ? p.toFixed(3) : p.toFixed(2));
   const row = (offset: number) =>
