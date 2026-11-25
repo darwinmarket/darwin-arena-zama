@@ -96,6 +96,7 @@ export class Keeper {
   }
 
   private inflight = new Set<bigint>();
+  private applied = new Map<bigint, number>();
   private pushing = false;
 
   /** KMS decryptions started ahead (mutations are decryptable from the lock), keyed by handles. */
@@ -168,16 +169,19 @@ export class Keeper {
             (e) => log("keeper", `match ${id}: mutation ${k} not decrypted yet at ${Math.floor(Date.now() / 1000) - start}s (${short(e).slice(0, 60)})`),
           );
       }
-      if (applied < revealed && now >= start + this.offsets[applied]) {
-        const [kindH, assetH] = await this.arena.mutationHandles(id, applied);
+      // a stale RPC view right after a receipt still shows the old count: never resend
+      const k = Math.max(applied, this.applied.get(id) ?? 0);
+      if (k < revealed && now >= start + this.offsets[k]) {
+        const [kindH, assetH] = await this.arena.mutationHandles(id, k);
         const { values, proof } = await this.prefetch([kindH, assetH]);
-        log("keeper", `match ${id}: applying mutation ${applied} at ${Math.floor(Date.now() / 1000) - start}s`);
+        log("keeper", `match ${id}: applying mutation ${k} at ${Math.floor(Date.now() / 1000) - start}s`);
         await send(this.arena, "applyMutation", id, values[0], values[1], proof);
-        log("keeper", `match ${id}: mutation ${applied} applied (kind ${values[0]}, asset ${values[1]})`);
+        this.applied.set(id, k + 1);
+        log("keeper", `match ${id}: mutation ${k} applied (kind ${values[0]}, asset ${values[1]})`);
         return;
       }
       const end = Number(m.endAt);
-      if (now >= end && (applied === 3 || now >= end + this.settleGrace)) {
+      if (now >= end && (k === 3 || now >= end + this.settleGrace)) {
         await send(this.arena, "settle", id);
         log("keeper", `match ${id}: settled`);
       }
