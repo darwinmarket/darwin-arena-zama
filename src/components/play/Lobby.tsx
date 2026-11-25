@@ -79,7 +79,7 @@ export function Lobby({
     (async () => {
       // the player's delegate key (v8: it locks the basket and rebalances) gets test gas too
       const d = delegateClients(true);
-      if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < 1_000_000_000_000_000n)
+      if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < 3_000_000_000_000_000n)
         await dripGas(d.account.address);
       await practiceBot().fundGas(() => {}).catch(() => {});
       const ok = await warmPracticeBot().catch(() => false);

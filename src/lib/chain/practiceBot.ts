@@ -31,7 +31,7 @@ export async function dripGas(address: Hex): Promise<boolean> {
 }
 /** Gas the player's wallet sends the bot once (FHE transactions are cheap on Sepolia). */
 const GAS_TOP_UP = parseEther("0.003");
-const MIN_GAS = parseEther("0.001");
+const MIN_GAS = parseEther("0.003"); // a fixed-gas apply or seat reserves up to 0.0007 ETH
 export function practiceBot() {
   const { account, pub } = sessionClients(true)!;
   // every transaction of the session key goes through one serialized queue (no nonce races)

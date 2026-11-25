@@ -13,8 +13,8 @@ import type { OnChainMatch } from "./arena";
 import { friendlyError, mutationHandles, outcomeHandles } from "./arena";
 import { ADDRESSES, ASSET_ORDER, MatchStatus } from "./config";
 import { publicDecrypt } from "./fhe";
-import { practiceBot } from "./practiceBot";
-import { sessionClients, sessionWrite } from "./sessionKey";
+import { dripGas, practiceBot } from "./practiceBot";
+import { delegateClients, sessionClients, sessionWrite } from "./sessionKey";
 import { sendTimeFor } from "./slots";
 
 /**
@@ -25,6 +25,18 @@ import { sendTimeFor } from "./slots";
 export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ?? 0);
 /** Tick period: short enough that a due mutation is revealed within a couple of seconds. */
 const TICK_MS = 2000;
+
+/** Tops up the session and delegate keys from the server drip when low (at most once a minute). */
+let lastRefuel = 0;
+async function refuel() {
+  if (Date.now() - lastRefuel < 60_000) return;
+  lastRefuel = Date.now();
+  for (const c of [sessionClients(), delegateClients()]) {
+    if (!c) continue;
+    const bal = await c.pub.getBalance({ address: c.account.address }).catch(() => null);
+    if (bal !== null && bal < 3_000_000_000_000_000n) await dripGas(c.account.address);
+  }
+}
 
 /** Timestamp of one block, fetched once: Sepolia slots are a fixed 12 s grid from there. */
 let slotTs: number | null = null;
@@ -187,6 +199,9 @@ export function useAutopilot(
             }
           }
         }
+        // keep the browser keys fuelled: a fixed-gas duty reserves up to 0.0007 ETH, and a key that
+        // runs dry mid-race stalls the mutations and the settlement (seen on Sepolia)
+        void refuel();
         // 2. keeper duties first: a due mutation or the bell must not wait behind a price push
         // start the KMS decryption of an announced mutation right away (cached for the apply)
         if (Number(match.mutationsApplied) < Number(match.mutationsRevealed)) {

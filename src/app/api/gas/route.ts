@@ -9,8 +9,10 @@ import { SEPOLIA_RPC } from "@/lib/chain/config";
 
 export const dynamic = "force-dynamic";
 
-const AMOUNT = parseEther("0.004");
-const LOW = parseEther("0.0015");
+// a browser key reserves gasLimit x maxFee per transaction (up to 7 M x ~0.1 gwei = 0.0007 ETH):
+// enough for a few matches, refilled when it runs low
+const AMOUNT = parseEther("0.01");
+const LOW = parseEther("0.004");
 const RESERVE = parseEther("0.02"); // stop dripping before the drip wallet runs dry
 const WINDOW_MS = 10 * 60_000;
 const PER_CLIENT = 3; // a browser has two keys (session + delegate), plus a retry
