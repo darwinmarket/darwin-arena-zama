@@ -15,6 +15,7 @@ import { ADDRESSES, ASSET_ORDER, MatchStatus } from "./config";
 import { publicDecrypt } from "./fhe";
 import { practiceBot } from "./practiceBot";
 import { sessionClients, sessionWrite } from "./sessionKey";
+import { sendTimeFor } from "./slots";
 
 /**
  * Seconds a duty may be overdue before the browser does it itself. The game runs serverless, so
@@ -24,6 +25,14 @@ import { sessionClients, sessionWrite } from "./sessionKey";
 export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ?? 0);
 /** Tick period: short enough that a due mutation is revealed within a couple of seconds. */
 const TICK_MS = 2000;
+
+/** Timestamp of one block, fetched once: Sepolia slots are a fixed 12 s grid from there. */
+let slotTs: number | null = null;
+async function slotPhase() {
+  const c = sessionClients();
+  if (!c || slotTs !== null) return;
+  slotTs = Number((await c.pub.getBlock().catch(() => null))?.timestamp ?? NaN) || null;
+}
 
 async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n, fixedGas?: bigint) {
   if (!sessionClients()) throw new Error("no session key");
@@ -91,7 +100,8 @@ async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null>
 }
 
 /** The next overdue duty for this match, if any. */
-export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number): string | null {
+/** `slotTs`: any block timestamp (the 12 s slot grid), so a mutation is sent in time for its slot. */
+export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number, slotTs: number | null = null): string | null {
   const s = Number(m.status);
   const g = AUTOPILOT_GRACE;
   if (s === MatchStatus.Drafting && now > Number(m.draftDeadline) + g) return "claimDraftTimeout";
@@ -101,7 +111,7 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
     const applied = Number(m.mutationsApplied);
     // all three mutations are publicly decryptable from the lock (the KMS works during the grid):
     // each one is applied at its time, with the decryption already in hand
-    if (applied < revealed && now >= start + offsets[applied] + g) return "applyMutation";
+    if (applied < revealed && now >= sendTimeFor(start + offsets[applied], slotTs) + g) return "applyMutation";
     const end = Number(m.endAt);
     if (now >= end + g && (applied === 3 || now > end + settleGrace)) return "settle";
   }
@@ -184,7 +194,8 @@ export function useAutopilot(
             .then(([kind, asset]) => publicDecrypt([kind, asset]))
             .catch(() => {});
         }
-        const duty = overdueDuty(match, now, timing.offsets, timing.grace);
+        if (slotTs === null) void slotPhase();
+        const duty = overdueDuty(match, now, timing.offsets, timing.grace, slotTs);
         const key = `${id}:${duty}:${match.status}:${match.mutationsRevealed}:${match.mutationsApplied}`;
         if (duty && sessionClients() && !done.current.has(key)) {
           setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);

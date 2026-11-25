@@ -4,6 +4,7 @@
  * It holds no special power over matches: anyone could run these calls.
  */
 import { Contract, Interface, type NonceManager } from "ethers";
+import { sendTimeFor } from "../../src/lib/chain/slots";
 import { DarwinArenaAbi } from "../../src/lib/chain/abis";
 
 const ARENA_INTERFACE = new Interface(DarwinArenaAbi);
@@ -55,6 +56,7 @@ export class Keeper {
     // wall clock on a live network: the latest block lags it by up to 12 s, and a duty sent once
     // its time has passed lands in the next block, whose timestamp is past it too
     const blockTs = Number((await provider.getBlock("latest"))!.timestamp);
+    this.slotTs = NETWORK === "localhost" ? null : blockTs;
     const now = NETWORK === "localhost" ? blockTs : Math.max(blockTs, Math.floor(Date.now() / 1000));
     const count: bigint = await this.arena.matchCount();
     for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
@@ -99,6 +101,7 @@ export class Keeper {
   }
 
   private inflight = new Set<bigint>();
+  private slotTs: number | null = null;
   private applied = new Map<bigint, number>();
   private pushing = false;
 
@@ -174,7 +177,8 @@ export class Keeper {
       }
       // a stale RPC view right after a receipt still shows the old count: never resend
       const k = Math.max(applied, this.applied.get(id) ?? 0);
-      if (k < revealed && now >= start + this.offsets[k]) {
+      // sent a few seconds before the first 12 s slot at or after its time (see slots.ts)
+      if (k < revealed && now >= sendTimeFor(start + this.offsets[k], this.slotTs)) {
         const [kindH, assetH] = await this.arena.mutationHandles(id, k);
         const { values, proof } = await this.prefetch([kindH, assetH]);
         log("keeper", `match ${id}: applying mutation ${k} at ${Math.floor(Date.now() / 1000) - start}s`);
