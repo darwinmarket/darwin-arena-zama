@@ -12,8 +12,10 @@ export const dynamic = "force-dynamic";
 const AMOUNT = parseEther("0.004");
 const LOW = parseEther("0.0015");
 const RESERVE = parseEther("0.02"); // stop dripping before the drip wallet runs dry
-const PER_CLIENT_MS = 10 * 60_000;
-const recent = new Map<string, number>();
+const WINDOW_MS = 10 * 60_000;
+const PER_CLIENT = 3; // a browser has two keys (session + delegate), plus a retry
+const recent = new Map<string, number>(); // address -> next allowed time
+const clients = new Map<string, { count: number; reset: number }>();
 
 export async function POST(req: NextRequest) {
   const key = process.env.DRIP_KEY?.trim();
@@ -23,9 +25,9 @@ export async function POST(req: NextRequest) {
 
   const client = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
   const now = Date.now();
-  for (const id of [client, address.toLowerCase()]) {
-    if ((recent.get(id) ?? 0) > now) return NextResponse.json({ ok: false, reason: "rate-limited" }, { status: 429 });
-  }
+  const c = clients.get(client);
+  if ((recent.get(address.toLowerCase()) ?? 0) > now || (c && now < c.reset && c.count >= PER_CLIENT))
+    return NextResponse.json({ ok: false, reason: "rate-limited" }, { status: 429 });
 
   const pub = createPublicClient({ chain: sepolia, transport: http(SEPOLIA_RPC) });
   if ((await pub.getBalance({ address })) >= LOW) return NextResponse.json({ ok: true, funded: false });
@@ -33,8 +35,9 @@ export async function POST(req: NextRequest) {
   if ((await pub.getBalance({ address: account.address })) < RESERVE + AMOUNT)
     return NextResponse.json({ ok: false, reason: "drip-empty" }, { status: 503 });
 
-  recent.set(client, now + PER_CLIENT_MS);
-  recent.set(address.toLowerCase(), now + PER_CLIENT_MS);
+  recent.set(address.toLowerCase(), now + WINDOW_MS);
+  if (!c || now >= c.reset) clients.set(client, { count: 1, reset: now + WINDOW_MS });
+  else c.count++;
   const wallet = createWalletClient({ chain: sepolia, transport: http(SEPOLIA_RPC), account });
   const block = await pub.getBlock();
   const tip = 100_000_000n; // 0.1 gwei: next block
