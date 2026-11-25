@@ -23,11 +23,11 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0xB3e76FDEd8D0fFC9AD9941a78383e3a7443788B5`](https://sepolia.etherscan.io/address/0xB3e76FDEd8D0fFC9AD9941a78383e3a7443788B5) | the game |
+| `DarwinArena` | [`0x418dd11aC7CeB51ae9D5ea2aD3b91901B06aBF20`](https://sepolia.etherscan.io/address/0x418dd11aC7CeB51ae9D5ea2aD3b91901B06aBF20) | the game |
 | `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
 | Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
-| `ArenaFaucet` | [`0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158`](https://sepolia.etherscan.io/address/0x4E4d82bb98c57276EF5efFa9CAB0b6dfb0a08158) | one-click test stake (mint USDCMock + wrap) |
-| `BasketMinter` | [`0x85c2e73A823c082e8f73781EaD60b46CAb167cC4`](https://sepolia.etherscan.io/address/0x85c2e73A823c082e8f73781EaD60b46CAb167cC4) | winners mint their basket as confidential tokens |
+| `ArenaFaucet` | [`0x34458C80bcD62d8f5ba1d09595f898554b5e592e`](https://sepolia.etherscan.io/address/0x34458C80bcD62d8f5ba1d09595f898554b5e592e) | one-click test stake (mint USDCMock + wrap) |
+| `BasketMinter` | [`0x2AbA50B2EE67AD20e378bBC46C4D7c8a3F532aA7`](https://sepolia.etherscan.io/address/0x2AbA50B2EE67AD20e378bBC46C4D7c8a3F532aA7) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -58,8 +58,11 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
 1. Open https://darwin.market/arena-zama, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
 2. Click **+100 cUSDC**: the faucet mints USDCMock and wraps it into Zama's cUSDCMock for you. Click
    the locked balance to decrypt it locally (one EIP-712 signature per day).
-3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Find a match**. The first time, approve the arena
-   as ERC-7984 operator. If no human joins within a few seconds, the **Darwin bot** takes the seat.
+3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Race**. This is the **only signature of the
+   match**: the stake is an encrypted `confidentialTransferAndCall` to the arena (no operator
+   approval) that names a key in your browser as your delegate for the match. That key then locks
+   your encrypted basket, rebalances and decrypts your own score with no wallet prompt. The
+   practice bot takes the other seat in the same block (a human already waiting is joined instead).
 4. **Draft** (90 s): pick 3 to 5 tokens, weights in 5 % steps summing to 100 %, **Encrypt & lock**.
 5. **Race** (1 min, after a 15 s starting grid): your score is computed live; the rival's stays
    *Encrypted*. The three mutations were drawn encrypted when the match was made and become
