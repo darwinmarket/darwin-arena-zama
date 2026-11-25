@@ -4,7 +4,7 @@
 // 100 %. "Lock basket" encrypts the six weights in the browser (Zama relayer SDK) and submits
 // them with an input proof: the rival never sees them. The contract checks the rules on the
 // ciphertexts (FHE) without learning the basket.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GiPadlock, GiScales } from "react-icons/gi";
 import { GameTimer, TimeDrain } from "@/components/game/GameTimer";
 import { TokenCoin } from "@/components/game/TokenCoin";
@@ -34,6 +34,10 @@ function equalize(legs: BasketLeg[]): BasketLeg[] {
 }
 
 /** Basket legs (percent) -> the six on-chain weights in units of 5 %. */
+/** Seconds before the end of the draft at which an unlocked basket is locked automatically. */
+const AUTO_LOCK = 12;
+const DEFAULT_PICKS = ["cWETH", "cWBTC", "cXAUt"];
+
 export function toWeights(legs: BasketLeg[]): number[] {
   return ASSET_ORDER.map((s) => (legs.find((l) => l.symbol === s)?.weight ?? 0) / STEP);
 }
@@ -77,23 +81,36 @@ export function Draft({
     if (locked && legs.length) onLocked(legs);
   }, [locked]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lock = async () => {
+  const lock = async (chosen: BasketLeg[] = legs) => {
     if (!address) return;
     setError(null);
     try {
       setStage("Encrypting your basket in the browser…");
       await new Promise((r) => setTimeout(r, 0));
       setStage("Encrypting and locking…");
-      await submitBasket(matchId, address, toWeights(legs));
-      sessionStorage.setItem(`darwin-arena:basket:${matchId}`, JSON.stringify(legs));
+      await submitBasket(matchId, address, toWeights(chosen));
+      sessionStorage.setItem(`darwin-arena:basket:${matchId}`, JSON.stringify(chosen));
       setLockedHere(true);
-      onLocked(legs);
+      onLocked(chosen);
     } catch (e) {
       setError(friendlyError(e));
     } finally {
       setStage(null);
     }
   };
+
+  // No forfeit by the clock: the delegate key locks without a prompt, so AUTO_LOCK seconds before
+  // the end the basket is locked as it stands (completed to a valid one if needed: equal weights
+  // over the picks, or a balanced default when fewer than three are picked).
+  const autoTried = useRef(false);
+  useEffect(() => {
+    if (locked || stage !== null || autoTried.current || left === 0 || left > AUTO_LOCK) return;
+    autoTried.current = true;
+    const picks = legs.length >= MIN_LEGS ? legs.map((l) => l.symbol) : DEFAULT_PICKS;
+    const chosen = valid ? legs : equalize(picks.map((symbol) => ({ symbol, weight: 0 })));
+    if (!valid) setLegs(chosen);
+    void lock(chosen);
+  }, [left, locked, stage]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (symbol: string) =>
     setLegs((ls) =>
@@ -212,7 +229,7 @@ export function Draft({
         )}
         <button
           disabled={!valid || locked || stage !== null || left === 0}
-          onClick={lock}
+          onClick={() => lock()}
           className="mt-5 flex w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-xl font-bold uppercase tracking-wider text-[#1a0612] shadow-[0_10px_40px_-10px_#ff3fb4] transition hover:brightness-110 disabled:from-white/10 disabled:via-white/10 disabled:to-white/10 disabled:text-white/40 disabled:shadow-none"
         >
           <GiPadlock className="h-6 w-6" />
