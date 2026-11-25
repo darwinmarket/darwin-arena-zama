@@ -45,6 +45,97 @@ function DockAction({
   );
 }
 
+/** Random digits that roll while the relayer decrypts: the amount is "being unscrambled". */
+function Scramble({ like }: { like?: number }) {
+  const width = like === undefined ? 6 : like.toFixed(2).length;
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const roll = () =>
+      setText(
+        Array.from({ length: width }, (_, i) => (i === width - 3 ? "." : String(Math.floor(Math.random() * 10)))).join(""),
+      );
+    roll();
+    const t = setInterval(roll, 70);
+    return () => clearInterval(t);
+  }, [width]);
+  return <span className="opacity-80">{text}</span>;
+}
+
+/**
+ * The cUSDC balance is encrypted on chain. Each stage says what is going on: locked (click to
+ * reveal, explained on hover), waiting for the wallet signature, decrypting (rolling digits),
+ * revealed.
+ */
+function BalanceChip({ balance }: { balance: ReturnType<typeof useCusdcBalance> }) {
+  const { stage, value } = balance;
+  const label = {
+    locked: "Encrypted",
+    signing: "Sign in wallet",
+    decrypting: "Decrypting",
+    ready: "cUSDC",
+    error: "Retry",
+  }[stage];
+  const tip = {
+    locked: "Your cUSDC balance is encrypted on chain: nobody can read it, not even us. Click to decrypt it here in your browser, one free signature, no gas.",
+    signing: "Confirm the decryption request in your wallet: a free signature, no transaction.",
+    decrypting: "Zama's relayer is decrypting your balance for your eyes only…",
+    ready: "Decrypted in your browser only. It stays encrypted on chain.",
+    error: "Decryption failed or was refused. Click to try again.",
+  }[stage];
+  const clickable = stage === "locked" || stage === "error";
+  return (
+    <div className="group/bal relative">
+      <button
+        onClick={() => clickable && balance.reveal()}
+        aria-label={tip}
+        className={`flex flex-col rounded-xl px-3 py-1.5 text-left leading-none transition ${
+          clickable ? "cursor-pointer hover:bg-[#ffc861]/10" : "cursor-default"
+        }`}
+      >
+        <span
+          className={`flex items-center gap-1 font-display text-[9px] font-semibold uppercase tracking-[0.25em] ${
+            stage === "ready" ? "text-white/40" : stage === "error" ? "text-[#ff8aa0]" : "text-[#ffc861]/80"
+          }`}
+        >
+          {stage === "ready" ? <GiPadlockOpen className="h-2.5 w-2.5" /> : <GiPadlock className="h-2.5 w-2.5" />}
+          {label}
+          {(stage === "signing" || stage === "decrypting") && (
+            <span className="inline-flex gap-px">
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="animate-pulse" style={{ animationDelay: `${i * 200}ms` }}>.</span>
+              ))}
+            </span>
+          )}
+        </span>
+        <span className="mt-1 flex min-w-[3.6rem] items-center gap-1.5 font-display text-base font-bold tabular-nums text-[#ffc861] drop-shadow-[0_0_8px_#ffc86166]">
+          {stage === "ready" ? (
+            value!.toFixed(2)
+          ) : stage === "decrypting" ? (
+            <Scramble like={value} />
+          ) : stage === "signing" ? (
+            <span className="animate-pulse">••••</span>
+          ) : (
+            <>
+              <span>••••</span>
+              <span className="rounded-md border border-[#ffc861]/50 bg-[#ffc861]/15 px-1.5 py-0.5 text-[8px] uppercase tracking-[0.2em] text-[#ffc861] group-hover/bal:bg-[#ffc861] group-hover/bal:text-[#120a24]">
+                {stage === "error" ? "Retry" : "Reveal"}
+              </span>
+            </>
+          )}
+        </span>
+      </button>
+      {/* Explanation on hover, and kept open while the player has something to do */}
+      <div
+        className={`pointer-events-none absolute right-0 top-full z-50 mt-3 w-64 rounded-xl border border-[#ffc861]/30 bg-[#120a24]/95 p-3 text-xs leading-relaxed text-white/80 shadow-[0_0_24px_#ffc86122] backdrop-blur transition ${
+          stage === "signing" ? "opacity-100" : "opacity-0 group-hover/bal:opacity-100"
+        }`}
+      >
+        {tip}
+      </div>
+    </div>
+  );
+}
+
 export function TopBar() {
   const { isConnected, wrongChain, connect, connectWith, wallets, walletName, switchChain, disconnect, connecting } = useWallet();
   const [picking, setPicking] = useState(false);
@@ -134,24 +225,7 @@ export function TopBar() {
             <span className="mx-1 h-7 w-px bg-white/10" />
 
             {/* Encrypted balance: one signature decrypts it in the browser */}
-            <button
-              onClick={() => (balance.revealed ? undefined : balance.reveal())}
-              title={balance.revealed ? "Decrypted in your browser" : "Your balance is encrypted on chain: sign once to decrypt it locally"}
-              className="flex flex-col px-3 text-left leading-none"
-            >
-              <span className="flex items-center gap-1 font-display text-[9px] font-semibold uppercase tracking-[0.25em] text-white/40">
-                {balance.revealed ? <GiPadlockOpen className="h-2.5 w-2.5" /> : <GiPadlock className="h-2.5 w-2.5" />} cUSDC
-              </span>
-              <span className="mt-1 min-w-[3.2rem] font-display text-base font-bold tabular-nums text-[#ffc861] drop-shadow-[0_0_8px_#ffc86166]">
-                {balance.revealed
-                  ? balance.error
-                    ? "error"
-                    : balance.value === undefined
-                      ? "…"
-                      : balance.value.toFixed(2)
-                  : "••••"}
-              </span>
-            </button>
+            <BalanceChip balance={balance} />
 
             <span className="mx-1 h-7 w-px bg-white/10" />
 

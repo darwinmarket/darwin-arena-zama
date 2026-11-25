@@ -125,13 +125,38 @@ export function useCusdcBalance() {
     },
     enabled: !!handle.data && revealed,
     staleTime: Infinity,
-    retry: 1,
+    retry: false,
+    // a new handle (after a stake or a prize) keeps the last amount on screen while it decrypts
+    placeholderData: (prev) => prev,
   });
+  // While decrypting, tell "waiting for the wallet signature" from "the relayer is decrypting":
+  // the session lands in storage the moment the player signs.
+  const [signed, setSigned] = useState(false);
+  useEffect(() => {
+    if (!address || !value.isFetching) return;
+    const tick = () => setSigned(hasSession(address));
+    tick();
+    const t = setInterval(tick, 400);
+    return () => clearInterval(t);
+  }, [address, value.isFetching]);
+  const stage: "locked" | "signing" | "decrypting" | "ready" | "error" = !revealed
+    ? "locked"
+    : value.isFetching
+      ? signed ? "decrypting" : "signing"
+      : value.error
+        ? "error"
+        : value.data === undefined
+          ? "decrypting"
+          : "ready";
   return {
     value: value.data,
     loading: value.isFetching,
+    stage,
     revealed,
-    reveal: () => setRevealed(true),
+    reveal: () => {
+      if (value.error) void value.refetch();
+      else setRevealed(true);
+    },
     error: value.error as Error | null,
   };
 }
