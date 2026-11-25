@@ -155,7 +155,20 @@ export function useLiveDuel({
   const windowLeft = Math.max(0, left - REBALANCE_GUARD);
 
   // ---------------------------------------------------------------- my basket (decrypted)
-  const [myWeights, setMyWeights] = useState<number[]>(() => toWeights(basket));
+  // the basket locked in this tab (passed down, or saved by the draft) until the chain's copy is
+  // decrypted: the match can turn Live before the draft hands its basket over
+  const localBasket = () => {
+    if (basket.length) return basket;
+    try {
+      return JSON.parse(sessionStorage.getItem(`darwin-arena:basket:${matchId}`) ?? "[]") as BasketLeg[];
+    } catch {
+      return [];
+    }
+  };
+  const [myWeights, setMyWeights] = useState<number[]>(() => toWeights(localBasket()));
+  useEffect(() => {
+    setMyWeights((w) => (w.some((x) => x > 0) ? w : toWeights(localBasket())));
+  }, [basket]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!address) return;
     let cancelled = false;
