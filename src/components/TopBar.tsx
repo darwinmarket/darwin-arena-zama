@@ -213,13 +213,13 @@ export function TopBar() {
           <div className={`${GLASS} flex items-center rounded-2xl p-1`}>
             <Corners />
             <DockAction
-              onClick={() => run(faucet, "+100 confidential cUSDC in your wallet")}
+              onClick={() => run(faucet, "+1000 confidential cUSDC in your wallet")}
               disabled={busy}
-              title="Mint test USDC and wrap it into Zama's confidential cUSDCMock"
+              title="Mint 1000 test USDC and wrap it into Zama's confidential cUSDCMock. No limit: click as often as you like"
               color="#3dff8a"
               icon={<GiCash />}
             >
-              <span className="hidden sm:inline">{busy ? "Minting…" : "+100 cUSDC"}</span>
+              <span className="hidden sm:inline">{busy ? "Minting…" : "+1000 cUSDC"}</span>
             </DockAction>
 
             <span className="mx-1 h-7 w-px bg-white/10" />

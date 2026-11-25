@@ -26,7 +26,7 @@ upcoming mutations, stakes and balances.
 | `DarwinArena` | [`0x418dd11aC7CeB51ae9D5ea2aD3b91901B06aBF20`](https://sepolia.etherscan.io/address/0x418dd11aC7CeB51ae9D5ea2aD3b91901B06aBF20) | the game |
 | `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
 | Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
-| `ArenaFaucet` | [`0x34458C80bcD62d8f5ba1d09595f898554b5e592e`](https://sepolia.etherscan.io/address/0x34458C80bcD62d8f5ba1d09595f898554b5e592e) | one-click test stake (mint USDCMock + wrap) |
+| `ArenaFaucet` | [`0x91a635aD54B449533FE9a86af88836dE4D66db7F`](https://sepolia.etherscan.io/address/0x91a635aD54B449533FE9a86af88836dE4D66db7F) | one-click test stake (mint USDCMock + wrap) |
 | `BasketMinter` | [`0x2AbA50B2EE67AD20e378bBC46C4D7c8a3F532aA7`](https://sepolia.etherscan.io/address/0x2AbA50B2EE67AD20e378bBC46C4D7c8a3F532aA7) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
@@ -56,7 +56,7 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
 ## How to play (judges)
 
 1. Open https://darwin.market/arena-zama, connect a wallet on **Sepolia** (MetaMask / Rabby) with a little Sepolia ETH.
-2. Click **+100 cUSDC**: the faucet mints USDCMock and wraps it into Zama's cUSDCMock for you. Click
+2. Click **+1000 cUSDC** (no limit): the faucet mints USDCMock and wraps it into Zama's cUSDCMock for you. Click
    the locked balance to decrypt it locally (one EIP-712 signature per day).
 3. **Play** -> pick a table (1 / 5 / 20 cUSDC) -> **Race**. This is the **only signature of the
    match**: the stake is an encrypted `confidentialTransferAndCall` to the arena (no operator
