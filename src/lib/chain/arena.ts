@@ -1,10 +1,11 @@
 // Thin typed client of the arena contracts (reads + writes), on top of wagmi core actions.
 import { getAccount, getPublicClient, readContract, signTypedData, waitForTransactionReceipt, writeContract } from "@wagmi/core";
 import { estimateContractGas } from "viem/actions";
-import { parseEventLogs, type Abi, type Hex } from "viem";
+import { encodeAbiParameters, parseEventLogs, type Abi, type Hex } from "viem";
 import { ArenaFaucetAbi, ArenaPriceOracleAbi, BasketMinterAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
 import { ADDRESSES } from "./config";
-import { encryptBasket, publicDecrypt, type Eip712 } from "./fhe";
+import { encryptBasket, encryptStake, publicDecrypt, type Eip712 } from "./fhe";
+import { delegateClients, delegateWrite } from "./sessionKey";
 import { wagmiConfig } from "./wagmi";
 
 const arena = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi } as const;
@@ -119,8 +120,17 @@ async function send(request: WriteRequest, onBroadcast?: () => void, minGas = 0n
   return receipt;
 }
 
-/** Mints USDCMock and wraps it into Zama's cUSDCMock for the caller, in one transaction. */
-export const faucet = () => send({ ...faucetContract, functionName: "claim" });
+/**
+ * +100 test cUSDC: the browser's delegate key claims for the player (no wallet prompt) when it has
+ * gas, otherwise the player's wallet claims.
+ */
+export async function faucet() {
+  const player = getAccount(wagmiConfig).address;
+  const d = delegateClients(true);
+  if (player && d && (await d.pub.getBalance({ address: d.account.address })) > 300_000_000_000_000n)
+    return delegateWrite(faucetContract, "claimFor", [player]);
+  return send({ ...faucetContract, functionName: "claim" });
+}
 
 /** Lets the arena pull stakes (ERC-7984 operator), for 30 days. */
 export const approveArena = () =>
@@ -128,28 +138,62 @@ export const approveArena = () =>
 
 export const setName = (name: string) => send({ ...arena, functionName: "setName", args: [name] });
 
-/** Joins (or opens) a match on a table; returns the match id. */
-export const JOIN_GAS = 6_000_000n;
+/** Gas floor of a seat: estimated as "open a match", it may land as "join one" (the bot was
+ *  faster), which draws the encrypted mutations (measured 2.1 M vs 3.3 M, plus the token's
+ *  transfer-and-call around it). */
+export const JOIN_GAS = 7_000_000n;
 
-/** `onBroadcast`: the stake transaction is signed and sent (not mined yet). */
+export const tableStakes = () => readContract(wagmiConfig, { ...arena, functionName: "tableStakes" });
+
+/**
+ * The player's only signature of a match (contract v8): the stake goes to the arena as an
+ * encrypted transfer-and-call carrying (table, delegate), so there is no operator approval and
+ * the browser's delegate key plays the seat from then on. Returns the match id.
+ * `onBroadcast`: the stake transaction is signed and sent (not mined yet).
+ */
 export async function joinTable(table: number, onBroadcast?: () => void): Promise<bigint> {
-  // estimated as "open a match", it may land as "join one" (the bot was faster), which draws the
-  // encrypted mutations: measured 2.1 M vs 3.3 M gas, so never less than JOIN_GAS
-  const receipt = await send({ ...arena, functionName: "joinTable", args: [table] }, onBroadcast, JOIN_GAS);
+  const user = getAccount(wagmiConfig).address;
+  const d = delegateClients(true);
+  if (!user || !d) throw new Error("Connect a wallet first");
+  const stake = (await tableStakes())[table];
+  const { handle, proof } = await encryptStake(user, stake);
+  const data = encodeAbiParameters([{ type: "uint8" }, { type: "address" }], [table, d.account.address]);
+  const receipt = await send(
+    { ...token, functionName: "confidentialTransferAndCall", args: [ADDRESSES.DarwinArena, handle, proof, data] } as WriteRequest,
+    onBroadcast,
+    JOIN_GAS,
+  );
   const [ev] = parseEventLogs({ abi: DarwinArenaAbi, logs: receipt.logs, eventName: ["MatchCreated", "MatchJoined"] });
   if (!ev) throw new Error("no match event in receipt");
   return ev.args.id;
 }
 
-export const cancelMatch = (id: bigint) => send({ ...arena, functionName: "cancel", args: [id] });
+/** The browser's delegate key, when the match named it for one of its seats (v8 stake). */
+async function delegateOf(id: bigint): Promise<Hex | null> {
+  const d = delegateClients(false);
+  if (!d) return null;
+  const m = await getMatch(id);
+  const mine = m.sessions.some((s) => s.toLowerCase() === d.account.address.toLowerCase());
+  return mine ? d.account.address : null;
+}
 
+export async function cancelMatch(id: bigint) {
+  if (await delegateOf(id)) return delegateWrite(arena, "cancel", [id]);
+  return send({ ...arena, functionName: "cancel", args: [id] });
+}
+
+/** Locks the basket: sent by the delegate key (no prompt), or by the wallet for an older seat. */
 export async function submitBasket(id: bigint, user: Hex, weights: number[]) {
-  const { handles, proof } = await encryptBasket(user, weights);
+  const d = await delegateOf(id);
+  const { handles, proof } = await encryptBasket(d ?? user, weights);
+  if (d) return delegateWrite(arena, "submitBasket", [id, handles, proof]);
   return send({ ...arena, functionName: "submitBasket", args: [id, handles, proof] });
 }
 
 export async function rebalance(id: bigint, user: Hex, weights: number[]) {
-  const { handles, proof } = await encryptBasket(user, weights);
+  const d = await delegateOf(id);
+  const { handles, proof } = await encryptBasket(d ?? user, weights);
+  if (d) return delegateWrite(arena, "rebalance", [id, handles, proof]);
   return send({ ...arena, functionName: "rebalance", args: [id, handles, proof] });
 }
 
