@@ -13,7 +13,7 @@ import { RankEmblem } from "@/components/game/emblems";
 import { Corners, GLASS } from "@/components/game/Hud";
 import { TokenCoin } from "@/components/game/TokenCoin";
 import { ME, OPP } from "@/components/race/RaceHud";
-import { pct } from "@/components/ui";
+import { pct, pctFine } from "@/components/ui";
 import {
   HAS_MINTER,
   finalize as finalizeTx,
@@ -177,8 +177,8 @@ export function Result({
                   : draw
                     ? "Same line, same time"
                     : won
-                      ? `You crossed first, ${gap.toFixed(2)}% ahead`
-                      : `${rival.name} crossed first, ${gap.toFixed(2)}% ahead`}
+                      ? `You crossed first, ${gap.toFixed(3)}% ahead`
+                      : `${rival.name} crossed first, ${gap.toFixed(3)}% ahead`}
               </p>
               {match.forfeit && <p className="mt-1 text-xs text-white/40">Decided by forfeit: a basket was missing at the end of the draft.</p>}
             </>
@@ -305,7 +305,7 @@ function Step({
           <GiPadlock className="h-5 w-5" style={{ color: data.c }} /> Encrypted
         </div>
       ) : (
-        <div className={`font-display text-2xl font-bold tabular-nums ${data.s >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pct(data.s)}</div>
+        <div className={`font-display text-2xl font-bold tabular-nums ${data.s >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pctFine(data.s)}</div>
       )}
       <div
         className={`relative mt-3 grid w-full place-items-center overflow-hidden rounded-t-xl border-x border-t transition-all duration-700 ${height}`}
