@@ -74,7 +74,9 @@ export class Keeper {
       }
       if (status === Status.Drafting || status === Status.Live) busy = true;
       const k = Number(m.mutationsApplied);
-      if (status === Status.Live && k < 3 && now >= Number(m.startAt) + this.offsets[k] - 14) mutationSoon = true;
+      // skip a price push only when the next mutation must be sent within the push's block
+      const sendAt = k < 3 ? sendTimeFor(Number(m.startAt) + this.offsets[k], this.slotTs) : Infinity;
+      if (status === Status.Live && now < sendAt && now + 12 > sendAt) mutationSoon = true;
       work.push(id);
     }
 

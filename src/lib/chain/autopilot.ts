@@ -57,8 +57,10 @@ const PYTH_ABI = [
   { type: "function", name: "getUpdateFee", stateMutability: "view", inputs: [{ name: "updateData", type: "bytes[]" }], outputs: [{ type: "uint256" }] },
 ] as const;
 const ORACLE = { address: ADDRESSES.ArenaPriceOracle, abi: ArenaPriceOracleAbi } as const;
-/** A new round is pushed when the last one is this old (the oracle's public spacing is 20 s). */
+/** A new round is pushed when the last one is this old (the oracle's public spacing is 20 s).
+ *  During a one minute race as often as the oracle allows: the score is the move between rounds. */
 const PRICE_STALE = 25;
+const PRICE_STALE_LIVE = 20;
 const BINANCE = ARENA_ASSETS.map((a) => a.binance);
 
 /**
@@ -67,11 +69,11 @@ const BINANCE = ARENA_ASSETS.map((a) => a.binance);
  * oracle's bounds (+/-1 % per round), pushed with `pushPublic`.
  * Returns the source used, or null when no push was needed / possible.
  */
-async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null> {
+async function pushPricesIfStale(now: number, stale = PRICE_STALE): Promise<"pyth" | "public" | null> {
   const c = sessionClients();
   if (!c) return null;
   const [, ts, last] = (await c.pub.readContract({ ...ORACLE, functionName: "latest" } as never)) as [bigint, bigint, readonly bigint[]];
-  if (now - Number(ts) < PRICE_STALE) return null;
+  if (now - Number(ts) < stale) return null;
   // Fallback prices move the oracle's last price by the market's *return* since that round
   // (Binance now vs Binance at the round's second), never copy a market *level*: a source whose
   // level differs (Binance GBPUSDT vs Pyth GBP/USD) would otherwise jump at every source switch,
@@ -221,12 +223,15 @@ export function useAutopilot(
         //    Also while waiting for a rival, so the oracle has caught up with the market by the
         //    time the duel starts (a lagging fallback asset would otherwise jump at the start).
         const s = Number(match.status);
-        // a price push waits for its block (12 s): skip it when a mutation is about to be due, so
-        // the apply goes out in the first block past its time (mutations come every 15 s)
+        // a price push holds the key's queue for a block (12 s): skip it only when the next
+        // mutation must be sent within that block. Skipping whenever a mutation was "near" (they
+        // come every 15 s) left a whole race without a single price round: both scores stayed 0.
         const nextApplied = Number(match.mutationsApplied);
-        const mutationSoon = s === MatchStatus.Live && nextApplied < 3 && now >= Number(match.startAt) + timing.offsets[nextApplied] - 14;
+        const sendAt = nextApplied < 3 ? sendTimeFor(Number(match.startAt) + timing.offsets[nextApplied], slotTs) : Infinity;
+        const mutationSoon = s === MatchStatus.Live && now < sendAt && now + 12 > sendAt;
         if (!mutationSoon && (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live)) {
-          const pushed = await pushPricesIfStale(Math.floor(Date.now() / 1000)).catch(() => null);
+          const stale = s === MatchStatus.Live ? PRICE_STALE_LIVE : PRICE_STALE;
+          const pushed = await pushPricesIfStale(Math.floor(Date.now() / 1000), stale).catch(() => null);
           if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
         }
         setStatus(null);

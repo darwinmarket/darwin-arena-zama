@@ -152,3 +152,15 @@ What still asks the wallet:
 - connecting it;
 - decrypting the cUSDC balance, which the token's ACL only grants the holder;
 - minting a won basket.
+
+## F32: a race with no price round
+
+Live test, v8 race #3: dead heat at 0.000 % vs 0.000 %, while the live estimate showed +0.030 %.
+
+The autopilot skipped price pushes whenever a mutation was near. With a mutation every 15 s, that covered the whole minute: no oracle round landed inside the race, so the chain measured both scores between one and the same round.
+
+Fix:
+- a push is now skipped only when the next mutation must be sent within the push's own block;
+- during a race the oracle is refreshed as often as its public spacing allows (20 s).
+
+The keeper got the same rule.
