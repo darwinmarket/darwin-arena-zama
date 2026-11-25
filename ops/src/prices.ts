@@ -27,11 +27,22 @@ async function fromBinance(): Promise<bigint[]> {
   if (!res.ok) throw new Error(`binance ${res.status}`);
   const rows = (await res.json()) as { symbol: string; price: string }[];
   const bySymbol = new Map(rows.map((r) => [r.symbol, r.price]));
+  // Binance GBPUSDT is a dead pair (stale at 1.18 while GBP/USD is ~1.31): GBP comes from the
+  // CoinGecko exchange rates instead, the same source as the CoinGecko fallback
+  const gbp = BINANCE.includes("GBPUSDT") ? await gbpUsd() : null;
   return BINANCE.map((s) => {
+    if (s === "GBPUSDT" && gbp) return toFixed10(gbp);
     const p = bySymbol.get(s);
     if (!p) throw new Error(`binance missing ${s}`);
     return toFixed10(p);
   });
+}
+
+async function gbpUsd(): Promise<number> {
+  const fx = (await (await fetch("https://api.coingecko.com/api/v3/exchange_rates", { signal: AbortSignal.timeout(8000) })).json()) as {
+    rates: Record<string, { value: number }>;
+  };
+  return fx.rates.usd.value / fx.rates.gbp.value;
 }
 
 async function fromCoinGecko(): Promise<bigint[]> {
