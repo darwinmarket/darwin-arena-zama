@@ -94,12 +94,26 @@ const TX_GAS_CAP = 16_000_000n;
  * basket of a match (which also starts the duel) or a checkpoint that crosses a FREEZE split
  * costs more than the estimate taken a block earlier. Unused gas is not charged.
  */
+const TIP = 100_000_000n; // 0.1 gwei
+
+/** Sepolia's suggested tip is a few wei: such a transaction can sit out a block or two, which made
+ *  15 s apart mutations land late. A 0.1 gwei tip gets the next block. */
+async function fees() {
+  if (NETWORK === "localhost") return {};
+  const base = (await provider.getBlock("latest"))?.baseFeePerGas ?? 0n;
+  return { maxPriorityFeePerGas: TIP, maxFeePerGas: base * 2n + TIP };
+}
+
 export async function send(contract: Contract, method: string, ...rawArgs: unknown[]) {
   const fn = contract.getFunction(method);
   // optional trailing overrides, e.g. { value } for payable calls
   const last = rawArgs[rawArgs.length - 1];
-  const overrides = last && typeof last === "object" && !Array.isArray(last) && "value" in last ? (rawArgs.pop() as { value: bigint }) : {};
+  const overrides: { value?: bigint; gasLimit?: bigint } =
+    last && typeof last === "object" && !Array.isArray(last) && ("value" in last || "gasLimit" in last) ? (rawArgs.pop() as { value?: bigint; gasLimit?: bigint }) : {};
   const args = rawArgs;
+  // a fixed gas limit skips the estimate: right after our previous transaction a public node may
+  // still estimate against the old state and fail (then the retry misses a block)
+  if (overrides.gasLimit) return sendTx(fn, method, args, overrides);
   // A public RPC node may not have seen our previous transaction yet (allowance, balance,
   // match status): retry the estimate a few times before treating a revert as real.
   let estimate = 0n;
@@ -114,7 +128,11 @@ export async function send(contract: Contract, method: string, ...rawArgs: unkno
   }
   let gasLimit = estimate * 2n;
   if (gasLimit > TX_GAS_CAP) gasLimit = TX_GAS_CAP;
-  const tx = await fn(...args, { ...overrides, gasLimit });
+  return sendTx(fn, method, args, { ...overrides, gasLimit });
+}
+
+async function sendTx(fn: ReturnType<Contract["getFunction"]>, method: string, args: unknown[], overrides: { value?: bigint; gasLimit?: bigint }) {
+  const tx = await fn(...args, { ...overrides, ...(await fees()) });
   // a transaction dropped by the RPC would otherwise block the caller forever
   const receipt = await tx.wait(1, 180_000);
   if (!receipt || receipt.status !== 1) throw new Error(`${method} reverted (${tx.hash})`);

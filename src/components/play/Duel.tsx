@@ -135,10 +135,13 @@ export function useLiveDuel({
       return { at, kind, symbol, label: MUTATION_LABEL(kind, symbol, freezeSeconds), fired: true };
     }
     const a = announcedAll?.[k];
-    if (a) return { ...a, at, label: MUTATION_LABEL(a.kind, a.symbol, freezeSeconds), fired: false, announced: true };
+    // decrypted and due: shown as fired at its time, the chain counts it from there even if its
+    // transaction lands a block later
+    if (a) return { ...a, at, label: MUTATION_LABEL(a.kind, a.symbol, freezeSeconds), fired: now >= startAt + at, announced: true };
     return { at, kind: "DOUBLE", symbol: "?", label: "Encrypted mutation", fired: false };
   });
-  const next = applied < 3 ? mutations[applied] : null;
+  const firedCount = mutations.filter((m) => m.fired).length;
+  const next = firedCount < 3 ? mutations[firedCount] : null;
   const frozenAsset = Number(match.frozenAsset);
   const frozen = frozenAsset !== NO_ASSET && now < Number(match.frozenUntil) ? ASSET_ORDER[frozenAsset] : undefined;
   const doubled = ASSET_ORDER.filter((_, i) => Number(match.multipliers[i]) > 1);
@@ -279,22 +282,22 @@ export function useLiveDuel({
 
   // Toasts: when a mutation is announced (with its countdown), then when it fires
   const [toast, setToast] = useState<{ mutation: Mutation; title: string } | null>(null);
-  const seen = useRef(applied);
+  const seen = useRef(firedCount);
   const seenAnnounce = useRef<number>(-1);
   useEffect(() => {
-    if (applied > seen.current) {
-      setToast({ mutation: mutations[applied - 1], title: "Mutation fired" });
-      seen.current = applied;
+    if (firedCount > seen.current) {
+      setToast({ mutation: mutations[firedCount - 1], title: "Mutation fired" });
+      seen.current = firedCount;
       const t = setTimeout(() => setToast(null), 4500);
       return () => clearTimeout(t);
     }
-    if (announcedAll && seenAnnounce.current < applied) {
-      seenAnnounce.current = applied;
-      setToast({ mutation: mutations[applied], title: `Incoming at ${fmtClock(offsets[applied])}` });
+    if (announcedAll && firedCount < 3 && seenAnnounce.current < firedCount) {
+      seenAnnounce.current = firedCount;
+      setToast({ mutation: mutations[firedCount], title: `Incoming at ${fmtClock(offsets[firedCount])}` });
       const t = setTimeout(() => setToast(null), 6000);
       return () => clearTimeout(t);
     }
-  }, [applied, announcedAll]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [firedCount, announcedAll]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- end of duel
   const ended = useRef(false);
@@ -607,7 +610,7 @@ export function NextMutation({ next, inSeconds }: { next: Mutation & { announced
       className="arena-pop flex items-center gap-1.5 rounded-full border px-3 py-0.5 font-display text-xs font-bold uppercase tracking-wider"
       style={{ borderColor: `${art.color}88`, color: art.color, background: `${art.color}14`, boxShadow: `0 0 18px -6px ${art.color}` }}
     >
-      <Icon className="h-4 w-4" /> {next.label} {inSeconds > 0 ? `in ${fmtClock(inSeconds)}` : "· firing"}
+      <Icon className="h-4 w-4" /> {next.label} {inSeconds > 0 ? `in ${fmtClock(inSeconds)}` : "firing"}
     </span>
   );
 }

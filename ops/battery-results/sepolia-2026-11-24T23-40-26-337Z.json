@@ -1,0 +1,101 @@
+{
+  "summary": {
+    "network": "sepolia",
+    "arena": "0xB3e76FDEd8D0fFC9AD9941a78383e3a7443788B5",
+    "stakeToken": "0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639",
+    "players": 4,
+    "duels": 4,
+    "pass": 4,
+    "fail": 0,
+    "outcomes": {
+      "DRAW": 1,
+      "A_WINS": 1,
+      "B_WINS": 1,
+      "VOID": 0
+    },
+    "mutations": {
+      "DOUBLE": 3,
+      "FREEZE": 1,
+      "SWAP": 2
+    },
+    "rebalances": 0,
+    "basketsMinted": 2,
+    "deployerEthSpent": "0.0",
+    "deployerEthLeft": "1.177521877461437532",
+    "finishedAt": "2026-11-24T23:40:26.337Z"
+  },
+  "results": [
+    {
+      "wave": 0,
+      "scenario": "open match cancelled -> refund",
+      "table": 2,
+      "id": "11",
+      "ok": true,
+      "deltaA": "+0.00",
+      "expectedDeltaA": "+0.00"
+    },
+    {
+      "wave": 0,
+      "scenario": "join race: two players join the same waiting match",
+      "table": 0,
+      "ok": true,
+      "id": "12",
+      "outcome": "DRAW",
+      "seconds": 194
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0",
+      "table": 0,
+      "a": "0xF0a80b3eecB70BA601Ac1508fF665cb8079A966B",
+      "b": "0x1a1f0928b148405bBF1721C2864142Be447C4146",
+      "ok": true,
+      "id": "15",
+      "outcome": "A_WINS",
+      "scoreA": 0.017665,
+      "scoreB": -0.00573,
+      "mutations": [
+        "SWAP cWBTC",
+        "SWAP cWBTC",
+        "DOUBLE ctGBP"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "+0.90",
+      "deltaB": "-1.00",
+      "expectedDeltaA": "+0.90",
+      "expectedDeltaB": "-1.00",
+      "basketMinted": true,
+      "seconds": 324
+    },
+    {
+      "wave": 1,
+      "scenario": "random t0",
+      "table": 0,
+      "a": "0xc2217551A758a0a205246a1b3eF9Eb5e07b57CB5",
+      "b": "0xf5BD662D5488be6395452E625e069809cB958A08",
+      "ok": true,
+      "id": "14",
+      "outcome": "B_WINS",
+      "scoreA": 0.05516,
+      "scoreB": 0.13679,
+      "mutations": [
+        "FREEZE cZAMA",
+        "DOUBLE cWBTC",
+        "DOUBLE cXAUt"
+      ],
+      "rebalances": [
+        0,
+        0
+      ],
+      "deltaA": "-1.00",
+      "deltaB": "+0.90",
+      "expectedDeltaA": "-1.00",
+      "expectedDeltaB": "+0.90",
+      "basketMinted": true,
+      "seconds": 276
+    }
+  ]
+}

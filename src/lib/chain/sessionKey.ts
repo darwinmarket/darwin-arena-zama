@@ -38,6 +38,7 @@ export function sessionClients(create = false) {
   return clients;
 }
 
+const TIP = 100_000_000n; // 0.1 gwei
 let queue: Promise<unknown> = Promise.resolve();
 let nextNonce: number | null = null;
 
@@ -49,17 +50,23 @@ export function sessionWrite(
   functionName: string,
   args: readonly unknown[] = [],
   value = 0n,
+  /** Fixed gas: skips the estimate, which a lagging public node may fail right after our last tx. */
+  fixedGas?: bigint,
 ) {
   const run = async () => {
     const c = sessionClients(true)!;
     for (let attempt = 0; ; attempt++) {
       try {
         const req = { address: target.address, abi: target.abi, functionName, args, account: c.account, value } as never;
-        const estimate = await c.pub.estimateContractGas(req);
+        const estimate = fixedGas ? fixedGas / 2n : await c.pub.estimateContractGas(req);
         const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
         const pending = await c.pub.getTransactionCount({ address: c.account.address, blockTag: "pending" });
         const nonce = nextNonce === null ? pending : Math.max(nextNonce, pending);
-        const hash = await c.wallet.writeContract({ ...(req as object), gas, nonce } as never);
+        // Sepolia's suggested tip is a few wei and such a transaction can sit out a block or two
+        // (a mutation every 15 s then lands late): a 0.1 gwei tip gets the next block
+        const block = await c.pub.getBlock();
+        const fees = { maxPriorityFeePerGas: TIP, maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + TIP };
+        const hash = await c.wallet.writeContract({ ...(req as object), gas, nonce, ...fees } as never);
         nextNonce = nonce + 1;
         const receipt = await c.pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
         if (receipt.status !== "success") throw new Error(`${functionName} reverted`);

@@ -4,6 +4,7 @@
  * It holds no special power over matches: anyone could run these calls.
  */
 import { Contract, Interface, type NonceManager } from "ethers";
+import { sendTimeFor } from "../../src/lib/chain/slots";
 import { DarwinArenaAbi } from "../../src/lib/chain/abis";
 
 const ARENA_INTERFACE = new Interface(DarwinArenaAbi);
@@ -16,6 +17,9 @@ export const Status = { None: 0, Open: 1, Drafting: 2, Live: 3, Settled: 4, Fina
 const PRICE_INTERVAL_ACTIVE = Number(process.env.PRICE_INTERVAL ?? 20); // s, while a match is drafting/live
 const PRICE_INTERVAL_IDLE = Number(process.env.PRICE_INTERVAL_IDLE ?? 300); // s
 const BACKFILL = 30n; // matches re-scanned at startup
+
+/** Fixed gas for applyMutation (measured up to 2.6 M with the leader beacon): no estimate. */
+const APPLY_GAS = 4_000_000n;
 
 export class Keeper {
   private readonly arena: Contract;
@@ -49,12 +53,17 @@ export class Keeper {
   async tick() {
     // a local hardhat node only mines on transactions: mine an empty block so time moves on
     if (NETWORK === "localhost") await provider.send("evm_mine", []);
-    const now = Number((await provider.getBlock("latest"))!.timestamp);
+    // wall clock on a live network: the latest block lags it by up to 12 s, and a duty sent once
+    // its time has passed lands in the next block, whose timestamp is past it too
+    const blockTs = Number((await provider.getBlock("latest"))!.timestamp);
+    this.slotTs = NETWORK === "localhost" ? null : blockTs;
+    const now = NETWORK === "localhost" ? blockTs : Math.max(blockTs, Math.floor(Date.now() / 1000));
     const count: bigint = await this.arena.matchCount();
     for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
     this.scanned = count;
 
     let busy = false;
+    let mutationSoon = false;
     const work: bigint[] = [];
     for (const id of this.active) {
       const m = await this.arena.getMatch(id);
@@ -64,26 +73,49 @@ export class Keeper {
         continue;
       }
       if (status === Status.Drafting || status === Status.Live) busy = true;
+      const k = Number(m.mutationsApplied);
+      if (status === Status.Live && k < 3 && now >= Number(m.startAt) + this.offsets[k] - 14) mutationSoon = true;
       work.push(id);
     }
 
-    const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
-    if (now - this.lastPush >= interval) await this.pushPrices(now);
-
-    // Matches advance in parallel: the nonce manager hands out nonces in order, receipts are
-    // awaited concurrently, so many simultaneous duels do not queue behind each other.
-    let failed = false;
-    await Promise.all(
-      work.map(async (id) => {
-        try {
-          await this.advance(id, now);
-        } catch (e) {
-          failed = true;
+    // Matches advance in parallel and in the background: the nonce manager hands out nonces in
+    // order, and a match waiting for its receipt never holds back the next tick or another match
+    // (mutations come every 15 s and a receipt takes a 12 s block).
+    for (const id of work) {
+      if (this.inflight.has(id)) continue;
+      this.inflight.add(id);
+      this.advance(id, now)
+        .catch((e) => {
+          this.signer.reset();
           log("keeper", `match ${id}: ${short(e)}`);
-        }
-      }),
-    );
-    if (failed) this.signer.reset();
+        })
+        .finally(() => this.inflight.delete(id));
+    }
+
+    // prices: in the background too, and skipped right before a due mutation
+    const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
+    if (!mutationSoon && !this.pushing && now - this.lastPush >= interval) {
+      this.pushing = true;
+      this.pushPrices(now).finally(() => (this.pushing = false));
+    }
+  }
+
+  private inflight = new Set<bigint>();
+  private slotTs: number | null = null;
+  private applied = new Map<bigint, number>();
+  private pushing = false;
+
+  /** KMS decryptions started ahead (mutations are decryptable from the lock), keyed by handles. */
+  private decrypts = new Map<string, ReturnType<typeof publicDecrypt>>();
+  private prefetch(handles: string[]) {
+    const key = handles.join(",");
+    let p = this.decrypts.get(key);
+    if (!p) {
+      p = publicDecrypt(handles);
+      p.catch(() => this.decrypts.delete(key));
+      this.decrypts.set(key, p);
+    }
+    return p;
   }
 
   /**
@@ -131,16 +163,32 @@ export class Keeper {
       const start = Number(m.startAt);
       const revealed = Number(m.mutationsRevealed);
       const applied = Number(m.mutationsApplied);
-      // all three mutations are publicly decryptable from the lock: apply each one at its time
-      if (applied < revealed && now >= start + this.offsets[applied]) {
-        const [kindH, assetH] = await this.arena.mutationHandles(id, applied);
-        const { values, proof } = await publicDecrypt([kindH, assetH]);
-        await send(this.arena, "applyMutation", id, values[0], values[1], proof);
-        log("keeper", `match ${id}: mutation ${applied} applied (kind ${values[0]}, asset ${values[1]})`);
+      // all three mutations are publicly decryptable from the lock: decrypt them ahead, apply each
+      // one at its time
+      for (let k = applied; k < revealed; k++) {
+        const [kh, ah] = await this.arena.mutationHandles(id, k);
+        const fresh = !this.decrypts.has([kh, ah].join(","));
+        const p = this.prefetch([kh, ah]);
+        if (fresh)
+          p.then(
+            () => log("keeper", `match ${id}: mutation ${k} decrypted by the KMS at ${Math.floor(Date.now() / 1000) - start}s`),
+            (e) => log("keeper", `match ${id}: mutation ${k} not decrypted yet at ${Math.floor(Date.now() / 1000) - start}s (${short(e).slice(0, 60)})`),
+          );
+      }
+      // a stale RPC view right after a receipt still shows the old count: never resend
+      const k = Math.max(applied, this.applied.get(id) ?? 0);
+      // sent a few seconds before the first 12 s slot at or after its time (see slots.ts)
+      if (k < revealed && now >= sendTimeFor(start + this.offsets[k], this.slotTs)) {
+        const [kindH, assetH] = await this.arena.mutationHandles(id, k);
+        const { values, proof } = await this.prefetch([kindH, assetH]);
+        log("keeper", `match ${id}: applying mutation ${k} at ${Math.floor(Date.now() / 1000) - start}s`);
+        await send(this.arena, "applyMutation", id, values[0], values[1], proof, { gasLimit: APPLY_GAS });
+        this.applied.set(id, k + 1);
+        log("keeper", `match ${id}: mutation ${k} applied (kind ${values[0]}, asset ${values[1]})`);
         return;
       }
       const end = Number(m.endAt);
-      if (now >= end && (applied === 3 || now >= end + this.settleGrace)) {
+      if (now >= end && (k === 3 || now >= end + this.settleGrace)) {
         await send(this.arena, "settle", id);
         log("keeper", `match ${id}: settled`);
       }

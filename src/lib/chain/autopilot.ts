@@ -15,6 +15,7 @@ import { ADDRESSES, ASSET_ORDER, MatchStatus } from "./config";
 import { publicDecrypt } from "./fhe";
 import { practiceBot } from "./practiceBot";
 import { sessionClients, sessionWrite } from "./sessionKey";
+import { sendTimeFor } from "./slots";
 
 /**
  * Seconds a duty may be overdue before the browser does it itself. The game runs serverless, so
@@ -25,9 +26,17 @@ export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ??
 /** Tick period: short enough that a due mutation is revealed within a couple of seconds. */
 const TICK_MS = 2000;
 
-async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n) {
+/** Timestamp of one block, fetched once: Sepolia slots are a fixed 12 s grid from there. */
+let slotTs: number | null = null;
+async function slotPhase() {
+  const c = sessionClients();
+  if (!c || slotTs !== null) return;
+  slotTs = Number((await c.pub.getBlock().catch(() => null))?.timestamp ?? NaN) || null;
+}
+
+async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n, fixedGas?: bigint) {
   if (!sessionClients()) throw new Error("no session key");
-  return sessionWrite(target, functionName, args, value);
+  return sessionWrite(target, functionName, args, value, fixedGas);
 }
 
 // ---------------------------------------------------------------- prices
@@ -91,7 +100,8 @@ async function pushPricesIfStale(now: number): Promise<"pyth" | "public" | null>
 }
 
 /** The next overdue duty for this match, if any. */
-export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number): string | null {
+/** `slotTs`: any block timestamp (the 12 s slot grid), so a mutation is sent in time for its slot. */
+export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], settleGrace: number, slotTs: number | null = null): string | null {
   const s = Number(m.status);
   const g = AUTOPILOT_GRACE;
   if (s === MatchStatus.Drafting && now > Number(m.draftDeadline) + g) return "claimDraftTimeout";
@@ -101,7 +111,7 @@ export function overdueDuty(m: OnChainMatch, now: number, offsets: number[], set
     const applied = Number(m.mutationsApplied);
     // all three mutations are publicly decryptable from the lock (the KMS works during the grid):
     // each one is applied at its time, with the decryption already in hand
-    if (applied < revealed && now >= start + offsets[applied] + g) return "applyMutation";
+    if (applied < revealed && now >= sendTimeFor(start + offsets[applied], slotTs) + g) return "applyMutation";
     const end = Number(m.endAt);
     if (now >= end + g && (applied === 3 || now > end + settleGrace)) return "settle";
   }
@@ -121,7 +131,8 @@ async function perform(id: bigint, duty: string, m: OnChainMatch) {
     const k = Number(m.mutationsApplied);
     const [kind, asset] = await mutationHandles(id, k);
     const { values, proof } = await publicDecrypt([kind, asset]);
-    return call("applyMutation", [id, Number(values[0]), Number(values[1]), proof]);
+    // fixed gas (measured up to 2.6 M): no estimate against a node that may not see the last apply
+    return call("applyMutation", [id, Number(values[0]), Number(values[1]), proof], undefined, 0n, 4_000_000n);
   }
   if (duty === "finalize") {
     const [o, a, b] = await outcomeHandles(id);
@@ -183,7 +194,8 @@ export function useAutopilot(
             .then(([kind, asset]) => publicDecrypt([kind, asset]))
             .catch(() => {});
         }
-        const duty = overdueDuty(match, now, timing.offsets, timing.grace);
+        if (slotTs === null) void slotPhase();
+        const duty = overdueDuty(match, now, timing.offsets, timing.grace, slotTs);
         const key = `${id}:${duty}:${match.status}:${match.mutationsRevealed}:${match.mutationsApplied}`;
         if (duty && sessionClients() && !done.current.has(key)) {
           setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);
@@ -194,7 +206,11 @@ export function useAutopilot(
         //    Also while waiting for a rival, so the oracle has caught up with the market by the
         //    time the duel starts (a lagging fallback asset would otherwise jump at the start).
         const s = Number(match.status);
-        if (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live) {
+        // a price push waits for its block (12 s): skip it when a mutation is about to be due, so
+        // the apply goes out in the first block past its time (mutations come every 15 s)
+        const nextApplied = Number(match.mutationsApplied);
+        const mutationSoon = s === MatchStatus.Live && nextApplied < 3 && now >= Number(match.startAt) + timing.offsets[nextApplied] - 14;
+        if (!mutationSoon && (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live)) {
           const pushed = await pushPricesIfStale(Math.floor(Date.now() / 1000)).catch(() => null);
           if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
         }
