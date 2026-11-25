@@ -49,7 +49,10 @@ export class Keeper {
   async tick() {
     // a local hardhat node only mines on transactions: mine an empty block so time moves on
     if (NETWORK === "localhost") await provider.send("evm_mine", []);
-    const now = Number((await provider.getBlock("latest"))!.timestamp);
+    // wall clock on a live network: the latest block lags it by up to 12 s, and a duty sent once
+    // its time has passed lands in the next block, whose timestamp is past it too
+    const blockTs = Number((await provider.getBlock("latest"))!.timestamp);
+    const now = NETWORK === "localhost" ? blockTs : Math.max(blockTs, Math.floor(Date.now() / 1000));
     const count: bigint = await this.arena.matchCount();
     for (let id = this.scanned + 1n; id <= count; id++) this.active.add(id);
     this.scanned = count;
@@ -70,25 +73,30 @@ export class Keeper {
       work.push(id);
     }
 
-    // Matches advance in parallel: the nonce manager hands out nonces in order, receipts are
-    // awaited concurrently, so many simultaneous duels do not queue behind each other.
-    let failed = false;
-    await Promise.all(
-      work.map(async (id) => {
-        try {
-          await this.advance(id, now);
-        } catch (e) {
-          failed = true;
+    // Matches advance in parallel and in the background: the nonce manager hands out nonces in
+    // order, and a match waiting for its receipt never holds back the next tick or another match
+    // (mutations come every 15 s and a receipt takes a 12 s block).
+    for (const id of work) {
+      if (this.inflight.has(id)) continue;
+      this.inflight.add(id);
+      this.advance(id, now)
+        .catch((e) => {
+          this.signer.reset();
           log("keeper", `match ${id}: ${short(e)}`);
-        }
-      }),
-    );
-    if (failed) this.signer.reset();
+        })
+        .finally(() => this.inflight.delete(id));
+    }
 
-    // prices after the duties: a due mutation or the bell must not wait behind a price push
+    // prices: in the background too, and skipped right before a due mutation
     const interval = busy ? PRICE_INTERVAL_ACTIVE : PRICE_INTERVAL_IDLE;
-    if (!mutationSoon && now - this.lastPush >= interval) await this.pushPrices(now);
+    if (!mutationSoon && !this.pushing && now - this.lastPush >= interval) {
+      this.pushing = true;
+      this.pushPrices(now).finally(() => (this.pushing = false));
+    }
   }
+
+  private inflight = new Set<bigint>();
+  private pushing = false;
 
   /** KMS decryptions started ahead (mutations are decryptable from the lock), keyed by handles. */
   private decrypts = new Map<string, ReturnType<typeof publicDecrypt>>();

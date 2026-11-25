@@ -29,6 +29,8 @@ async function loop(name: string, actor: { init(): Promise<void>; tick(): Promis
   }
 }
 
+// a dropped RPC connection inside a background promise must not kill the keeper
+process.on("unhandledRejection", (e) => log("ops", `ignored background error: ${short(e)}`));
 log("ops", `network ${NETWORK}, role ${ROLE}`);
 const jobs: Promise<void>[] = [];
 if (ROLE === "all" || ROLE === "keeper") jobs.push(loop("keeper", new Keeper()));
