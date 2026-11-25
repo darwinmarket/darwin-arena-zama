@@ -60,7 +60,7 @@ export async function deployFixture(opts: { fund?: boolean } = {}): Promise<Fixt
   const token = (await (
     await ethers.getContractFactory("ConfidentialTokenWrapper")
   ).deploy(await usdc.getAddress(), "Confidential USDC (Mock)", "cUSDCMock")) as ConfidentialTokenWrapper;
-  const faucet = (await (await ethers.getContractFactory("ArenaFaucet")).deploy(await token.getAddress(), 100n * USDC, 3600)) as ArenaFaucet;
+  const faucet = (await (await ethers.getContractFactory("ArenaFaucet")).deploy(await token.getAddress(), 100n * USDC, 3600, 250n * USDC)) as ArenaFaucet;
   const pyth = await (await ethers.getContractFactory("MockPyth")).deploy(120, 1);
   const oracle = (await (await ethers.getContractFactory("ArenaPriceOracle")).deploy(
     deployer.address,

@@ -66,8 +66,10 @@ function Scramble({ like }: { like?: number }) {
  * reveal, explained on hover), waiting for the wallet signature, decrypting (rolling digits),
  * revealed.
  */
-function BalanceChip({ balance }: { balance: ReturnType<typeof useCusdcBalance> }) {
+function BalanceChip({ balance, incoming }: { balance: ReturnType<typeof useCusdcBalance>; incoming: number | null }) {
   const { stage, value } = balance;
+  // faucet claims in flight: the expected amount shows at once, the decryption confirms it
+  const expected = incoming !== null && (stage === "ready" || stage === "decrypting") ? incoming : null;
   const label = {
     locked: "Encrypted",
     signing: "Sign in wallet",
@@ -98,8 +100,8 @@ function BalanceChip({ balance }: { balance: ReturnType<typeof useCusdcBalance> 
           }`}
         >
           {stage === "ready" ? <GiPadlockOpen className="h-2.5 w-2.5" /> : <GiPadlock className="h-2.5 w-2.5" />}
-          {label}
-          {(stage === "signing" || stage === "decrypting") && (
+          {expected !== null ? "Incoming" : label}
+          {(expected !== null || stage === "signing" || stage === "decrypting") && (
             <span className="inline-flex gap-px">
               {[0, 1, 2].map((i) => (
                 <span key={i} className="animate-pulse" style={{ animationDelay: `${i * 200}ms` }}>.</span>
@@ -108,7 +110,9 @@ function BalanceChip({ balance }: { balance: ReturnType<typeof useCusdcBalance> 
           )}
         </span>
         <span className="mt-1 flex min-w-[3.6rem] items-center gap-1.5 font-display text-base font-bold tabular-nums text-[#ffc861] drop-shadow-[0_0_8px_#ffc86166]">
-          {stage === "ready" ? (
+          {expected !== null ? (
+            <span className="animate-pulse text-[#3dff8a] drop-shadow-[0_0_8px_#3dff8a88]">{expected.toFixed(2)}</span>
+          ) : stage === "ready" ? (
             value!.toFixed(2)
           ) : stage === "decrypting" ? (
             <Scramble like={value} />
@@ -136,6 +140,8 @@ function BalanceChip({ balance }: { balance: ReturnType<typeof useCusdcBalance> 
   );
 }
 
+const FAUCET_CUSDC = 1000;
+
 export function TopBar() {
   const { isConnected, wrongChain, connect, connectWith, wallets, walletName, switchChain, disconnect, connecting } = useWallet();
   const [picking, setPicking] = useState(false);
@@ -152,6 +158,26 @@ export function TopBar() {
   const toast = (text: string, ok: boolean) => {
     setNote({ text, ok });
     setTimeout(() => setNote((n) => (n?.text === text ? null : n)), ok ? 4500 : 9000);
+  };
+
+  // Faucet: each click shows +1000 at once (expected balance), the claim lands in a few seconds and
+  // the decrypted amount takes over once it has caught up. Clicks may stack.
+  const [incoming, setIncoming] = useState<number | null>(null);
+  useEffect(() => {
+    if (incoming !== null && balance.value !== undefined && balance.value >= incoming - 1e-6) setIncoming(null);
+  }, [incoming, balance.value]);
+  const claim = async () => {
+    const known = balance.value !== undefined;
+    if (known) setIncoming((t) => (t ?? balance.value!) + FAUCET_CUSDC);
+    else toast(`+${FAUCET_CUSDC} cUSDC on the way…`, true);
+    try {
+      await faucet();
+      await invalidate();
+      if (!known) toast(`+${FAUCET_CUSDC} confidential cUSDC in your wallet`, true);
+    } catch (e) {
+      setIncoming(null);
+      toast(friendlyError(e), false);
+    }
   };
 
   const run = async (fn: () => Promise<unknown>, done?: string) => {
@@ -213,19 +239,18 @@ export function TopBar() {
           <div className={`${GLASS} flex items-center rounded-2xl p-1`}>
             <Corners />
             <DockAction
-              onClick={() => run(faucet, "+1000 confidential cUSDC in your wallet")}
-              disabled={busy}
-              title="Mint 1000 test USDC and wrap it into Zama's confidential cUSDCMock. No limit: click as often as you like"
+              onClick={() => void claim()}
+              title="1000 test cUSDC from the faucet's ready encrypted reserve, one confidential transfer. No limit: click as often as you like"
               color="#3dff8a"
               icon={<GiCash />}
             >
-              <span className="hidden sm:inline">{busy ? "Minting…" : "+1000 cUSDC"}</span>
+              <span className="hidden sm:inline">+{FAUCET_CUSDC} cUSDC</span>
             </DockAction>
 
             <span className="mx-1 h-7 w-px bg-white/10" />
 
             {/* Encrypted balance: one signature decrypts it in the browser */}
-            <BalanceChip balance={balance} />
+            <BalanceChip balance={balance} incoming={incoming} />
 
             <span className="mx-1 h-7 w-px bg-white/10" />
 

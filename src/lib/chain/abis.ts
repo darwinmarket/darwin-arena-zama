@@ -2534,6 +2534,11 @@ export const ArenaFaucetAbi = [
         "internalType": "uint256",
         "name": "cooldown_",
         "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "refillAmount_",
+        "type": "uint256"
       }
     ],
     "stateMutability": "nonpayable",
@@ -2548,6 +2553,11 @@ export const ArenaFaucetAbi = [
       }
     ],
     "name": "FaucetCooldown",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ZamaProtocolUnsupported",
     "type": "error"
   },
   {
@@ -2567,6 +2577,25 @@ export const ArenaFaucetAbi = [
       }
     ],
     "name": "Claimed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "amount",
+        "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "reserve",
+        "type": "uint256"
+      }
+    ],
+    "name": "Refilled",
     "type": "event"
   },
   {
@@ -2604,6 +2633,19 @@ export const ArenaFaucetAbi = [
   },
   {
     "inputs": [],
+    "name": "confidentialProtocolId",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "cooldown",
     "outputs": [
       {
@@ -2624,6 +2666,45 @@ export const ArenaFaucetAbi = [
       }
     ],
     "name": "lastClaim",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "times",
+        "type": "uint256"
+      }
+    ],
+    "name": "refill",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "refillAmount",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "reserve",
     "outputs": [
       {
         "internalType": "uint256",
