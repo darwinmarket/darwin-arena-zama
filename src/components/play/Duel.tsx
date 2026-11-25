@@ -319,7 +319,7 @@ export function useLiveDuel({
   const sendRebalance = async (legs: BasketLeg[]) => {
     if (!address) return;
     setRebalanceError(null);
-    setRebalancing("Encrypting… confirm in your wallet");
+    setRebalancing("Encrypting your new weights…");
     try {
       await rebalanceTx(matchId, address, toWeights(legs));
     } catch (e) {

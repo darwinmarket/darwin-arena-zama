@@ -83,7 +83,7 @@ export function Draft({
     try {
       setStage("Encrypting your basket in the browser…");
       await new Promise((r) => setTimeout(r, 0));
-      setStage("Confirm in your wallet…");
+      setStage("Encrypting and locking…");
       await submitBasket(matchId, address, toWeights(legs));
       sessionStorage.setItem(`darwin-arena:basket:${matchId}`, JSON.stringify(legs));
       setLockedHere(true);

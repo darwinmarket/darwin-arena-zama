@@ -9,11 +9,12 @@ import type { IconType } from "react-icons";
 import { GiCrossedSwords, GiCrown, GiSprout } from "react-icons/gi";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel } from "@/components/ui";
-import { approveArena, cancelMatch, isOperator, joinTable, openMatchOfTable, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { cancelMatch, joinTable, openMatchOfTable, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { MatchStatus } from "@/lib/chain/config";
 import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { STAKES } from "@/lib/mock";
-import { practiceBot, warmPracticeBot } from "@/lib/chain/practiceBot";
+import { dripGas, practiceBot, warmPracticeBot } from "@/lib/chain/practiceBot";
+import { delegateClients } from "@/lib/chain/sessionKey";
 import { useProfile } from "@/lib/store";
 
 const TABLES: Record<number, { name: string; tag: string; icon: IconType; color: string }> = {
@@ -76,6 +77,10 @@ export function Lobby({
     if (!isConnected) return;
     let alive = true;
     (async () => {
+      // the player's delegate key (v8: it locks the basket and rebalances) gets test gas too
+      const d = delegateClients(true);
+      if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < 1_000_000_000_000_000n)
+        await dripGas(d.account.address);
       await practiceBot().fundGas(() => {}).catch(() => {});
       const ok = await warmPracticeBot().catch(() => false);
       if (alive) setBotReady(ok);
@@ -99,17 +104,13 @@ export function Lobby({
         await connect();
       }
       if (!address) return setPending(null);
-      if (!(await isOperator(address))) {
-        setPending("One-time approval: confirm in your wallet…");
-        await approveArena();
-      }
       const table = STAKES.indexOf(stake);
       const bot = practiceBot();
       let botSeat: Promise<bigint> | null = null;
       // a human already waiting at this table: the player joins them, no bot
       const human = (await openMatchOfTable(table)) !== 0n;
       const ready = !human && (botReady || (await warmPracticeBot().catch(() => false)));
-      setPending("Encrypted stake: confirm in your wallet…");
+      setPending("Your only signature: the encrypted stake, confirm in your wallet…");
       const id = await joinTable(table, () => {
         setPending("Taking your seat, the bot races you to the table…");
         if (ready) botSeat = bot.join(table);
