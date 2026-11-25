@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
 import { ARENA_ASSETS } from "../assets";
+import { asset } from "@/lib/asset";
+import { krakenGbpUsd } from "./market";
 import { rankFromPoints } from "../rank";
 import type { Player } from "../types";
 import * as arena from "./arena";
@@ -243,19 +245,39 @@ export function useInvalidate() {
 
 const BINANCE = ARENA_ASSETS.map((a) => a.binance);
 
+/** Live samples kept in this tab, so a later anchor can be read from the very same source. */
+const samples: { t: number; prices: Record<string, number> }[] = [];
+function sampleAt(ts: number): Record<string, number> | undefined {
+  // the first sample at or after `ts` (within 6 s), else the last one before it (within 3 s)
+  const after = samples.find((x) => x.t >= ts && x.t - ts <= 6);
+  if (after) return after.prices;
+  const before = [...samples].reverse().find((x) => x.t < ts && ts - x.t <= 3);
+  return before?.prices;
+}
+
 /**
- * Live prices for the chart (same public source as the keeper), with the on-chain oracle as
- * fallback. On-chain scoring only ever uses oracle rounds.
+ * Live prices for the race: order-book mids (bid+ask)/2 from Binance, which move at half a tick
+ * (a ZAMA tick is ~0.02 %, a PENDLE tick ~0.08 %: last-trade prices sat still for a whole
+ * minute), and GBP/USD from Kraken. The on-chain oracle is the fallback. On-chain scoring only
+ * ever uses oracle rounds.
  */
 export function useLivePrices(interval = 4000) {
   return useQuery({
     queryKey: ["live-prices"],
     queryFn: async (): Promise<Record<string, number>> => {
       try {
-        const url = `https://api.binance.com/api/v3/ticker/price?symbols=${encodeURIComponent(JSON.stringify(BINANCE))}`;
-        const rows = (await (await fetch(url)).json()) as { symbol: string; price: string }[];
-        const by = new Map(rows.map((r) => [r.symbol, Number(r.price)]));
-        return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, by.get(BINANCE[i]) ?? NaN]));
+        const symbols = BINANCE.filter((b) => b !== "GBPUSDT");
+        const url = `https://api.binance.com/api/v3/ticker/bookTicker?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
+        const [rows, gbp] = await Promise.all([
+          fetch(url).then((r) => r.json() as Promise<{ symbol: string; bidPrice: string; askPrice: string }[]>),
+          krakenGbpUsd().catch(() => NaN),
+        ]);
+        const by = new Map(rows.map((r) => [r.symbol, (Number(r.bidPrice) + Number(r.askPrice)) / 2]));
+        by.set("GBPUSDT", gbp);
+        const prices = Object.fromEntries(ASSET_ORDER.map((s, i) => [s, by.get(BINANCE[i]) ?? NaN]));
+        samples.push({ t: Math.floor(Date.now() / 1000), prices });
+        if (samples.length > 600) samples.shift();
+        return prices;
       } catch {
         const [, , prices] = await arena.latestRound();
         return Object.fromEntries(ASSET_ORDER.map((s, i) => [s, Number(prices[i]) / 10 ** PRICE_DECIMALS]));
@@ -274,6 +296,10 @@ export function useMarketAt(ts?: number) {
   return useQuery({
     queryKey: ["market-at", ts],
     queryFn: async (): Promise<Record<string, number>> => {
+      // same source as the live prices when this tab sampled that second (mid vs mid, no spread
+      // jump); after a reload, Binance 1 s candles
+      const seen = sampleAt(ts!);
+      if (seen) return seen;
       const rows = await Promise.all(
         BINANCE.map((sym) =>
           fetch(`https://api.binance.com/api/v3/klines?symbol=${sym}&interval=1s&startTime=${ts! * 1000}&limit=1`)
@@ -288,6 +314,27 @@ export function useMarketAt(ts?: number) {
     // yet, and the empty answer would be cached for the whole race (score stuck at 0)
     enabled: ts !== undefined && ts > 0 && ts < Math.floor(Date.now() / 1000) - 1,
     staleTime: Infinity,
+  });
+}
+
+/**
+ * Live Pyth prices (through our /api/pyth route), keyed by symbol, for the feeds the API key
+ * covers. Much finer than exchange tickers (a Binance tick on ZAMA is ~0.2 %, GBPUSDT is dead),
+ * and the same source as the oracle rounds the contract scores with.
+ */
+export function useLivePyth(interval = 2500) {
+  return useQuery({
+    queryKey: ["live-pyth"],
+    queryFn: async (): Promise<Record<string, number>> => {
+      const res = await fetch(asset("/api/pyth"), { cache: "no-store" });
+      const body = (await res.json()) as { ok?: boolean; prices?: { id: string; price: number }[] };
+      if (!body.ok || !body.prices) return {};
+      const byFeed = new Map(body.prices.map((p) => [p.id.toLowerCase(), p.price]));
+      return Object.fromEntries(
+        ARENA_ASSETS.map((a) => [a.symbol, byFeed.get(a.pythFeed.toLowerCase())]).filter(([, p]) => typeof p === "number" && (p as number) > 0),
+      );
+    },
+    refetchInterval: interval,
   });
 }
 

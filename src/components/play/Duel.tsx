@@ -21,6 +21,7 @@ import {
   useArenaTiming,
   useDecrypt,
   useLivePrices,
+  useLivePyth,
   useMarketAt,
   useNow,
   useOnChainProfile,
@@ -91,7 +92,17 @@ export function useLiveDuel({
   const { data: checkpointMarket } = useMarketAt(checkpoint ? Math.max(checkpoint.timestamp, Number(match.startAt)) : undefined);
   // Market return of an asset since a past second; 1 (no move) when the market has no data there
   // (an illiquid pair such as Binance GBPUSDT has no candles): the oracle price then stands still.
+  // Preferred: live Pyth price over the checkpoint round's price (oracle rounds are Pyth prices,
+  // so the levels agree and the move is exactly what the next round will score); otherwise the
+  // exchange ticker's return since the checkpoint second.
+  const { data: pyth } = useLivePyth(2500);
   const marketRatio = (at: Record<string, number> | undefined, s: string) => {
+    const p = pyth?.[s];
+    const c = checkpoint?.prices[s];
+    if (p && c) {
+      const rp = p / c;
+      if (Number.isFinite(rp) && rp > 0.9 && rp < 1.1) return rp;
+    }
     const r = live && at ? live[s] / at[s] : NaN;
     return Number.isFinite(r) && r > 0 ? r : 1;
   };
@@ -210,7 +221,7 @@ export function useLiveDuel({
       const r = marketRatio(checkpointMarket, s) - 1;
       return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
     }, 0);
-  }, [live, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen, now < startAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, pyth, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen, now < startAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
 
   // % move of every asset since the duel started (public market data)
@@ -224,7 +235,7 @@ export function useLiveDuel({
         return [s, (oracleMove * sinceCheckpoint - 1) * 100];
       }),
     );
-  }, [live, start, checkpoint, frozen, checkpointMarket]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, pyth, start, checkpoint, frozen, checkpointMarket]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- leader beacon (public)
   const [lead, setLead] = useState<Lead>(null);

@@ -11,7 +11,8 @@ import { asset } from "../asset";
 import { ARENA_ASSETS } from "../assets";
 import type { OnChainMatch } from "./arena";
 import { friendlyError, mutationHandles, outcomeHandles } from "./arena";
-import { ADDRESSES, ASSET_ORDER, MatchStatus } from "./config";
+import { ADDRESSES, ASSET_ORDER, MatchStatus, PRICE_DECIMALS } from "./config";
+import { krakenGbpUsd } from "./market";
 import { publicDecrypt } from "./fhe";
 import { dripGas, practiceBot } from "./practiceBot";
 import { delegateClients, sessionClients, sessionWrite } from "./sessionKey";
@@ -89,7 +90,16 @@ async function pushPricesIfStale(now: number, stale = PRICE_STALE): Promise<"pyt
         .catch(() => NaN),
     ),
   );
+  // GBP: Binance GBPUSDT is dead (no trades), so its "return" is always 0 and GBP never moved on
+  // chain. Kraken's GBP/USD level is used instead (it agrees with Pyth's within a few bps).
+  const gbp = await krakenGbpUsd().catch(() => NaN);
   const fallback = ASSET_ORDER.map((_, i) => {
+    if (BINANCE[i] === "GBPUSDT" && Number.isFinite(gbp) && gbp > 0) {
+      const p = BigInt(Math.round(gbp * 10 ** PRICE_DECIMALS));
+      const lo = (last[i] * 9_901n) / 10_000n;
+      const hi = (last[i] * 10_099n) / 10_000n;
+      return p < lo ? lo : p > hi ? hi : p;
+    }
     const r = (by.get(BINANCE[i]) ?? NaN) / then[i];
     const ratio = Number.isFinite(r) && r > 0 ? r : 1; // no market data: keep the last price
     const p = BigInt(Math.round(Number(last[i]) * ratio));

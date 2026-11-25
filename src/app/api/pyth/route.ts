@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const HERMES = process.env.PYTH_HERMES_URL ?? "https://hermes.pyth.network";
 const FEEDS = ARENA_ASSETS.map((a) => a.pythFeed); // whitelist: only our feeds, in asset order
 const CACHE_MS = 3000;
-const RATE_LIMIT = 30; // requests per minute per client
+const RATE_LIMIT = 60; // requests per minute per client (live race prices every 2.5 s + autopilot pushes)
 const hits = new Map<string, { count: number; reset: number }>();
 let cache: { at: number; body: unknown } | null = null;
 /** Feeds the API key is not entitled to (Hermes answers 403 "Not entitled: feed <id>"). */
