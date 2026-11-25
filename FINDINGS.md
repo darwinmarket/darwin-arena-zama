@@ -110,3 +110,16 @@ late apply stays exact). Scores count from the green light (grid price moves ski
 rebalance is no longer locked while a due mutation waits for its proof: with a mutation every
 15 s that lock closed most of the race. The pending mutation then counts from the rebalance
 checkpoint, the same shift for both players.
+
+## F30: mutations land in the first block past their time
+
+Measured on Sepolia with the v7 contract (battery runs, keeper and autopilot share the logic):
+
+- The KMS publicly decrypts the three mutations about 5 s after the lock: 10 s before the green light.
+- Late applies had four causes, fixed one by one:
+  1. Price pushes waited for their block before the apply. Now duties go first, and no push is made right before a due mutation.
+  2. The keeper's clock was the latest block, up to 12 s behind. It now uses the wall clock.
+  3. Sepolia's suggested tip is 2 wei, so transactions sat out blocks. The tip is now 0.1 gwei.
+  4. The gas estimate ran on a public node that had not yet seen the previous apply. It failed, and the retry missed a block. `applyMutation` now uses fixed gas.
+- Blocks sit on a fixed 12 s slot grid. Each mutation is now sent 8 s before the first slot at or after its time.
+- Result (duels #49, #50): 0:20 -> 0:21, 0:35 -> 0:45, 0:50 -> 0:57, each in the first block past its time. On screen a decrypted mutation fires at its exact time; the contract counts it from there.
