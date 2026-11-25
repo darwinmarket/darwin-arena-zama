@@ -2,6 +2,7 @@
 pragma solidity ^0.8.27;
 
 import {FHE, ebool, euint8, euint16, euint32, euint64, externalEuint8} from "@fhevm/solidity/lib/FHE.sol";
+import {IERC7984Receiver} from "@openzeppelin/confidential-contracts/interfaces/IERC7984Receiver.sol";
 import {ZamaEthereumConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
@@ -22,7 +23,7 @@ import {ArenaPriceOracle} from "./ArenaPriceOracle.sol";
 ///    amounts in the same transaction (no decryption needed to move money);
 ///  - only mutations (once due), a coarse "who leads" beacon at each mutation, and the final
 ///    outcome and scores are ever publicly decrypted, always verified with KMS proofs.
-contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
+contract DarwinArena is ZamaEthereumConfig, Ownable2Step, IERC7984Receiver {
     // ---------------------------------------------------------------- constants
 
     uint256 public constant ASSET_COUNT = 6;
@@ -106,6 +107,10 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         uint256 startRoundId;
         uint256 lastRoundId;
         uint32[2] finalScores; // offset by SCORE_OFFSET, valid once finalized
+        /// @dev Each player's delegate for this match (a key in their browser, 0 if none): it may
+        ///      submit the basket, rebalance, leave an open table and decrypt the player's values,
+        ///      so the stake is the only transaction the player signs.
+        address[2] sessions;
     }
 
     /// @notice Encrypted part of a match. Handles are public, plaintexts are ACL-protected.
@@ -184,6 +189,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     error MutationsPending(uint256 id);
     error DuelNotStarted(uint256 id);
     error NameTooLong();
+    error NotStakeToken(address caller);
 
     event MatchCreated(uint256 indexed id, uint8 indexed table, address indexed playerA);
     event MatchJoined(uint256 indexed id, address indexed playerB, uint64 draftDeadline);
@@ -264,45 +270,85 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
     /// @dev ERC-7984 transfers move 0 instead of reverting on insufficient balance. The amount
     ///      actually moved is kept encrypted; an unfunded seat voids the match at settlement.
     function joinTable(uint8 table) external returns (uint256 id) {
+        uint64 stake = _stakeOf(table);
+        euint64 amount = FHE.asEuint64(stake);
+        FHE.allowTransient(amount, address(token));
+        euint64 paid = token.confidentialTransferFrom(msg.sender, address(this), amount);
+        (id, ) = _seat(msg.sender, table, address(0), paid);
+    }
+
+    /// @notice One-transaction entry: the player calls `token.confidentialTransferAndCall(arena,
+    ///         encryptedStake, proof, abi.encode(table, session))`. No operator approval, and the
+    ///         `session` key becomes the player's delegate for the match. A transfer that is not
+    ///         exactly the stake is refunded by the token and leaves the seat unfunded.
+    function onConfidentialTransferReceived(
+        address,
+        address from,
+        euint64 amount,
+        bytes calldata data
+    ) external returns (ebool) {
+        if (msg.sender != address(token)) revert NotStakeToken(msg.sender);
+        (uint8 table, address session) = abi.decode(data, (uint8, address));
+        (, ebool funded) = _seat(from, table, session, amount);
+        FHE.allowTransient(funded, msg.sender);
+        return funded;
+    }
+
+    function _stakeOf(uint8 table) private view returns (uint64) {
         if (table >= 3) revert InvalidTable(table);
+        return _tableStakes[table];
+    }
+
+    function _seat(address player, uint8 table, address session, euint64 paid) private returns (uint256 id, ebool funded) {
+        uint64 stake = _stakeOf(table);
+        funded = FHE.eq(paid, stake);
         uint256 waiting = openMatchOfTable[table];
+        uint8 side;
         if (waiting != 0) {
             Match storage w = _matches[waiting];
-            if (w.players[0] == msg.sender) revert AlreadyWaiting(waiting);
+            if (w.players[0] == player) revert AlreadyWaiting(waiting);
             id = waiting;
+            side = 1;
             openMatchOfTable[table] = 0;
-            w.players[1] = msg.sender;
+            w.players[1] = player;
+            w.sessions[1] = session;
             w.status = Status.Drafting;
             w.draftDeadline = uint64(block.timestamp) + draftSeconds;
-            _collectStake(id, 1);
             _drawMutations(id);
-            _history[msg.sender].push(id);
-            emit MatchJoined(id, msg.sender, w.draftDeadline);
+            emit MatchJoined(id, player, w.draftDeadline);
         } else {
             id = ++matchCount;
             Match storage m = _matches[id];
-            m.players[0] = msg.sender;
+            m.players[0] = player;
+            m.sessions[0] = session;
             m.table = table;
             m.status = Status.Open;
             m.createdAt = uint64(block.timestamp);
             m.frozenAsset = NO_ASSET;
             openMatchOfTable[table] = id;
-            _collectStake(id, 0);
-            _history[msg.sender].push(id);
-            emit MatchCreated(id, table, msg.sender);
+            emit MatchCreated(id, table, player);
         }
+        // a transfer that is not exactly the stake is refunded by the token (callback path) or
+        // was short (operator path): either way nothing of it counts as paid
+        Sealed storage s = _sealed[id];
+        euint64 kept = FHE.select(funded, paid, FHE.asEuint64(0));
+        s.paid[side] = kept;
+        s.funded[side] = funded;
+        FHE.allowThis(kept);
+        FHE.allowThis(funded);
+        _history[player].push(id);
     }
 
     /// @notice Withdraws an open match nobody joined yet and refunds the encrypted stake.
     function cancel(uint256 id) external {
         Match storage m = _matches[id];
         if (m.status != Status.Open) revert WrongStatus(id, m.status);
-        if (m.players[0] != msg.sender) revert NotPlayer(id, msg.sender);
+        if (m.players[0] != msg.sender && (m.sessions[0] == address(0) || m.sessions[0] != msg.sender)) revert NotPlayer(id, msg.sender);
         m.status = Status.Cancelled;
         openMatchOfTable[m.table] = 0;
         euint64 refund = _sealed[id].paid[0];
         FHE.allowTransient(refund, address(token));
-        token.confidentialTransfer(msg.sender, refund);
+        token.confidentialTransfer(m.players[0], refund);
         emit MatchCancelled(id);
     }
 
@@ -322,14 +368,14 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         euint32[6] memory w = _readWeights(weights, proof);
         ebool valid = _validate(w);
         for (uint256 i; i < ASSET_COUNT; ++i) {
-            _storeWeight(s, side, i, w[i], msg.sender);
+            _storeWeight(s, m, side, i, w[i]);
         }
         s.valid[side] = valid;
         FHE.allowThis(valid);
-        FHE.allow(valid, msg.sender); // the owner may check their own draft, nobody else
+        _allowSide(valid, m, side); // the owner may check their own draft, nobody else
 
         m.submitted[side] = true;
-        emit BasketSubmitted(id, msg.sender);
+        emit BasketSubmitted(id, m.players[side]);
 
         if (m.submitted[0] && m.submitted[1]) _startDuel(id);
     }
@@ -374,10 +420,10 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         if (frozenNow) w[m.frozenAsset] = s.weights[side][m.frozenAsset];
         ebool valid = _validate(w);
         for (uint256 i; i < ASSET_COUNT; ++i) {
-            _storeWeight(s, side, i, FHE.select(valid, w[i], s.weights[side][i]), msg.sender);
+            _storeWeight(s, m, side, i, FHE.select(valid, w[i], s.weights[side][i]));
         }
         m.rebalances[side] += 1;
-        emit Rebalanced(id, msg.sender, m.rebalances[side]);
+        emit Rebalanced(id, m.players[side], m.rebalances[side]);
     }
 
     /// @notice Applies a revealed mutation, given its public decryption and the KMS proof.
@@ -410,8 +456,8 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
             // they received, i.e. the rival's former weight in this asset (designed reveal).
             euint32 wa = s.weights[0][a];
             euint32 wb = s.weights[1][a];
-            _storeWeight(s, 0, a, wb, m.players[0]);
-            _storeWeight(s, 1, a, wa, m.players[1]);
+            _storeWeight(s, m, 0, a, wb);
+            _storeWeight(s, m, 1, a, wa);
         }
         m.mutationKinds[k] = uint8(kind);
         m.mutationAssets[k] = a;
@@ -535,19 +581,6 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
 
     // ---------------------------------------------------------------- internals: lobby
 
-    function _collectStake(uint256 id, uint8 side) private {
-        uint64 stake = _tableStakes[_matches[id].table];
-        euint64 amount = FHE.asEuint64(stake);
-        FHE.allowTransient(amount, address(token));
-        euint64 paid = token.confidentialTransferFrom(msg.sender, address(this), amount);
-        ebool funded = FHE.eq(paid, stake);
-        Sealed storage s = _sealed[id];
-        s.paid[side] = paid;
-        s.funded[side] = funded;
-        FHE.allowThis(paid);
-        FHE.allowThis(funded);
-    }
-
     /// @dev Kind in [0,3) and asset in [0,6) for each mutation, from the encrypted PRNG.
     ///      `rem` on a 16-bit draw has a negligible bias (< 1e-4).
     function _drawMutations(uint256 id) internal virtual {
@@ -587,10 +620,21 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         return FHE.and(FHE.eq(sum, FULL_BASKET_UNITS), legsOk);
     }
 
-    function _storeWeight(Sealed storage s, uint8 side, uint256 i, euint32 w, address owner_) private {
+    function _storeWeight(Sealed storage s, Match storage m, uint8 side, uint256 i, euint32 w) private {
         FHE.allowThis(w);
-        FHE.allow(w, owner_);
+        _allowSide(w, m, side);
         s.weights[side][i] = w;
+    }
+
+    /// @dev The player and their match delegate may decrypt the value, nobody else.
+    function _allowSide(euint32 v, Match storage m, uint8 side) private {
+        FHE.allow(v, m.players[side]);
+        if (m.sessions[side] != address(0)) FHE.allow(v, m.sessions[side]);
+    }
+
+    function _allowSide(ebool v, Match storage m, uint8 side) private {
+        FHE.allow(v, m.players[side]);
+        if (m.sessions[side] != address(0)) FHE.allow(v, m.sessions[side]);
     }
 
     // ---------------------------------------------------------------- internals: duel
@@ -607,7 +651,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         for (uint256 i; i < ASSET_COUNT; ++i) m.multipliers[i] = 1;
         for (uint8 side; side < 2; ++side) {
             euint32 zero = FHE.asEuint32(0);
-            _storeScore(s, side, zero, zero, m.players[side]);
+            _storeScore(s, m, side, zero, zero);
         }
         // The mutations were drawn at the join, before either basket existed. Both baskets are now
         // locked, so all three become publicly decryptable at once: the KMS works during the grid.
@@ -670,15 +714,15 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         m.lastRoundId = toRound;
         if (!touched) return;
         for (uint8 side; side < 2; ++side) {
-            _storeScore(s, side, pos[side], neg[side], m.players[side]);
+            _storeScore(s, m, side, pos[side], neg[side]);
         }
     }
 
-    function _storeScore(Sealed storage s, uint8 side, euint32 pos, euint32 neg, address owner_) private {
+    function _storeScore(Sealed storage s, Match storage m, uint8 side, euint32 pos, euint32 neg) private {
         FHE.allowThis(pos);
         FHE.allowThis(neg);
-        FHE.allow(pos, owner_);
-        FHE.allow(neg, owner_);
+        _allowSide(pos, m, side);
+        _allowSide(neg, m, side);
         s.pos[side] = pos;
         s.neg[side] = neg;
     }
@@ -766,9 +810,10 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step {
         return 0;
     }
 
+    /// @dev A player or their match delegate.
     function _sideOf(Match storage m, uint256 id, address account) private view returns (uint8) {
-        if (m.players[0] == account) return 0;
-        if (m.players[1] == account) return 1;
+        if (m.players[0] == account || (m.sessions[0] != address(0) && m.sessions[0] == account)) return 0;
+        if (m.players[1] == account || (m.sessions[1] != address(0) && m.sessions[1] == account)) return 1;
         revert NotPlayer(id, account);
     }
 
