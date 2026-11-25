@@ -106,12 +106,14 @@ type WriteRequest = { address: Hex; abi: Abi; functionName: string; args?: reado
  * was estimated, e.g. the second basket also starts the duel), sends and waits for the receipt.
  * Unused gas is not charged.
  */
-async function send(request: WriteRequest) {
+async function send(request: WriteRequest, onBroadcast?: () => void, minGas = 0n) {
   const account = getAccount(wagmiConfig).address;
   const client = getPublicClient(wagmiConfig) as unknown as Parameters<typeof estimateContractGas>[0];
   const estimate = await estimateContractGas(client, { ...request, account } as never);
-  const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
+  let gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
+  if (gas < minGas) gas = minGas;
   const hash = await writeContract(wagmiConfig, { ...request, gas } as never);
+  onBroadcast?.();
   const receipt = await waitForTransactionReceipt(wagmiConfig, { hash });
   if (receipt.status !== "success") throw new Error(`transaction reverted: ${hash}`);
   return receipt;
@@ -127,8 +129,13 @@ export const approveArena = () =>
 export const setName = (name: string) => send({ ...arena, functionName: "setName", args: [name] });
 
 /** Joins (or opens) a match on a table; returns the match id. */
-export async function joinTable(table: number): Promise<bigint> {
-  const receipt = await send({ ...arena, functionName: "joinTable", args: [table] });
+export const JOIN_GAS = 6_000_000n;
+
+/** `onBroadcast`: the stake transaction is signed and sent (not mined yet). */
+export async function joinTable(table: number, onBroadcast?: () => void): Promise<bigint> {
+  // estimated as "open a match", it may land as "join one" (the bot was faster), which draws the
+  // encrypted mutations: measured 2.1 M vs 3.3 M gas, so never less than JOIN_GAS
+  const receipt = await send({ ...arena, functionName: "joinTable", args: [table] }, onBroadcast, JOIN_GAS);
   const [ev] = parseEventLogs({ abi: DarwinArenaAbi, logs: receipt.logs, eventName: ["MatchCreated", "MatchJoined"] });
   if (!ev) throw new Error("no match event in receipt");
   return ev.args.id;

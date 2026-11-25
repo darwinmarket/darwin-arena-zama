@@ -66,7 +66,7 @@ export function HandleEditor({ onSaved, compact }: { onSaved?: () => void; compa
         </button>
       </div>
       <p className={`text-xs ${error ? "text-[#ff3b5c]" : "text-white/45"}`}>
-        {error ?? (valid ? "Stored on chain with your profile: one small transaction." : "3 to 24 characters: letters, digits, _ . -")}
+        {error ?? (valid ? "Optional: you already have a handle. A custom one is stored on chain (one small transaction)." : "3 to 24 characters: letters, digits, _ . -")}
       </p>
     </div>
   );

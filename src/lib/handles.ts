@@ -53,3 +53,6 @@ export function uniqueHandles(count: number, baseSeed = 1): string[] {
   }
   return [...out];
 }
+
+/** Default handle of an address: the same for everyone, no transaction needed. */
+export const handleOf = (address: string) => gamerHandle(parseInt(address.slice(2, 10), 16) || 1);

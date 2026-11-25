@@ -1,15 +1,15 @@
 "use client";
 
-// Step 1: pick a table (stake), then sit down on chain. `joinTable` pulls the stake as an
-// encrypted cUSDCMock transfer and either opens a match or joins the waiting one. Opponent =
-// another player or the Darwin bot, which takes any seat left empty for a few seconds.
+// Step 1: pick a table (stake), then sit down on chain in one transaction. `joinTable` pulls the
+// stake as an encrypted cUSDCMock transfer; the practice bot (this browser's session key, gas from
+// the server drip) sends its own seat the moment the stake is broadcast, so the race starts
+// against it right away. A human already waiting at the table is joined instead.
 import { useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { GiCrossedSwords, GiCrown, GiSprout } from "react-icons/gi";
-import { HandleEditor } from "@/components/HandleEditor";
 import { PlayerCard } from "@/components/PlayerCard";
 import { Panel } from "@/components/ui";
-import { approveArena, cancelMatch, isOperator, joinTable, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { approveArena, cancelMatch, isOperator, joinTable, openMatchOfTable, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
 import { MatchStatus } from "@/lib/chain/config";
 import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { STAKES } from "@/lib/mock";
@@ -37,10 +37,6 @@ export function Lobby({
 }) {
   const { me, profile } = useProfile();
   const { address, isConnected, wrongChain, connect } = useWallet();
-  // first game without a handle: ask for one (once per wallet; skippable)
-  const [askHandle, setAskHandle] = useState(false);
-  const skipKey = address ? `darwin-arena:handle-skipped:${address}` : "";
-  const needsHandle = isConnected && !!address && profile !== null && !profile?.name && typeof window !== "undefined" && !localStorage.getItem(skipKey);
   const [stake, setStake] = useState(match ? STAKES[match.table] : STAKES[1]);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,14 +69,30 @@ export function Lobby({
     return () => clearTimeout(t);
   }, [found, countdown, stake, onMatched]);
 
-  // get the practice bot ready while the player browses the lobby (no wallet prompt)
+  // get the practice bot ready while the player browses the lobby: test gas from the server drip,
+  // then faucet claim and arena approval from its own key (no wallet prompt)
+  const [botReady, setBotReady] = useState(false);
   useEffect(() => {
-    if (isConnected) warmPracticeBot().catch(() => {});
+    if (!isConnected) return;
+    let alive = true;
+    (async () => {
+      await practiceBot().fundGas(() => {}).catch(() => {});
+      const ok = await warmPracticeBot().catch(() => false);
+      if (alive) setBotReady(ok);
+    })();
+    return () => {
+      alive = false;
+    };
   }, [isConnected]);
 
-  const findMatch = async (opts?: { skipHandle?: boolean }) => {
+  /**
+   * One transaction for the player: their stake. The practice bot sends its own seat the moment
+   * the stake is broadcast, so both usually land in the same block (whichever lands first opens
+   * the match, the other joins it). A human already waiting at the table takes priority: the
+   * player joins them and the bot leaves the table it opened.
+   */
+  const findMatch = async () => {
     setError(null);
-    if (needsHandle && !opts?.skipHandle) return setAskHandle(true);
     try {
       if (!isConnected) {
         setPending("Connecting wallet…");
@@ -91,13 +103,31 @@ export function Lobby({
         setPending("One-time approval: confirm in your wallet…");
         await approveArena();
       }
-      // this browser's session key runs overdue keeper duties and the practice bot: gas once
-      await practiceBot().fundGas((step) => setPending(step));
-      // the bot prepares its seat while the player's stake transaction is mined
-      warmPracticeBot().catch(() => {});
-      setPending("Encrypted stake transfer: confirm in your wallet…");
-      const id = await joinTable(STAKES.indexOf(stake));
+      const table = STAKES.indexOf(stake);
+      const bot = practiceBot();
+      let botSeat: Promise<bigint> | null = null;
+      // a human already waiting at this table: the player joins them, no bot
+      const human = (await openMatchOfTable(table)) !== 0n;
+      const ready = !human && (botReady || (await warmPracticeBot().catch(() => false)));
+      setPending("Encrypted stake: confirm in your wallet…");
+      const id = await joinTable(table, () => {
+        setPending("Taking your seat, the bot races you to the table…");
+        if (ready) botSeat = bot.join(table);
+      });
       onJoined(id);
+      // the bot was not ready in time: it takes the seat as soon as it is
+      if (human) return;
+      const seat: Promise<bigint> =
+        botSeat ??
+        (async () => {
+          if (!(await warmPracticeBot().catch(() => false))) await bot.prepare(() => {});
+          return bot.join(table);
+        })();
+      const botId = await seat.catch(() => 0n);
+      if (botId && botId !== id) {
+        // the player met a human: the bot leaves the match it opened (its stake comes back)
+        await bot.cancel(botId).catch(() => {});
+      }
     } catch (e) {
       setError(friendlyError(e));
     } finally {
@@ -105,15 +135,14 @@ export function Lobby({
     }
   };
 
-  /** Summon the in-browser practice bot to take the other seat. */
-  const summonBot = async () => {
+  /** Fallback (e.g. after a reload while waiting): the bot takes the empty seat. */
+  const callBot = async () => {
     if (!match) return;
     setError(null);
     try {
       const bot = practiceBot();
-      setPending("Practice bot gets ready…");
-      if (!(await warmPracticeBot().catch(() => false))) await bot.prepare((step) => setPending(step));
       setPending("Practice bot takes the seat…");
+      if (!(await warmPracticeBot().catch(() => false))) await bot.prepare((step) => setPending(step));
       await bot.join(match.table);
     } catch (e) {
       setError(friendlyError(e));
@@ -201,13 +230,13 @@ export function Lobby({
         </div>
 
         {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
-        {status === MatchStatus.Open && elapsed >= 3 && !pending && (
+        {status === MatchStatus.Open && elapsed >= 20 && !pending && (
           <div className="mt-4 flex flex-col items-center gap-2">
             <button
-              onClick={summonBot}
+              onClick={callBot}
               className="rounded-2xl border border-[#2de2ff]/60 bg-[#2de2ff]/10 px-6 py-3 font-display font-bold uppercase tracking-wider text-[#2de2ff] transition hover:bg-[#2de2ff]/20"
             >
-              Play the practice bot
+              Call the practice bot
             </button>
             <span className="text-xs text-white/50">A real second player that runs in your browser: its own key, its own encrypted basket.</span>
           </div>
@@ -223,7 +252,7 @@ export function Lobby({
               onClick={() => findMatch()}
               className="flex-1 rounded-2xl bg-gradient-to-r from-[#ff3fb4] via-[#ff6a3d] to-[#ffc861] py-4 font-display text-xl font-bold uppercase tracking-wider text-[#1a0612] shadow-[0_10px_40px_-10px_#ff3fb4] transition hover:brightness-110 disabled:opacity-60"
             >
-              {pending ?? (searching ? "Waiting for a rival… or play the practice bot" : `Find a match for ${stake} cUSDC`)}
+              {pending ?? (searching ? "Your rival is taking the seat…" : `Race for ${stake} cUSDC`)}
             </button>
             {status === MatchStatus.Open && matchId ? (
               <button
@@ -246,36 +275,6 @@ export function Lobby({
         )}
       </Panel>
 
-      {askHandle && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setAskHandle(false)}>
-          <div
-            className="arena-pop w-full max-w-lg rounded-3xl border border-[#2de2ff]/40 bg-[#120a24] p-6 shadow-[0_0_60px_-15px_#2de2ff]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="font-display text-xs font-bold uppercase tracking-[0.3em] text-[#2de2ff]">Before your first duel</div>
-            <h2 className="mt-1 font-display text-3xl font-bold uppercase">Pick your handle</h2>
-            <p className="mb-5 mt-2 text-sm text-white/60">
-              Your rival, the leaderboard and your share cards show it instead of your address. You can change it any time in your profile.
-            </p>
-            <HandleEditor
-              onSaved={() => {
-                setAskHandle(false);
-                void findMatch({ skipHandle: true });
-              }}
-            />
-            <button
-              onClick={() => {
-                localStorage.setItem(skipKey, "1");
-                setAskHandle(false);
-                void findMatch({ skipHandle: true });
-              }}
-              className="mt-4 w-full text-center text-sm text-white/50 underline-offset-4 hover:text-white/80 hover:underline"
-            >
-              Skip, play as {me.name}
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

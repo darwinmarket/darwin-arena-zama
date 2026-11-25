@@ -2,6 +2,7 @@
 
 // React hooks over the arena: wallet, confidential balance, profiles, live match state, prices.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { handleOf } from "@/lib/handles";
 import { useCallback, useEffect, useState } from "react";
 import type { Hex } from "viem";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
@@ -102,7 +103,7 @@ export function toPlayer(address: string, profile?: arena.OnChainProfile | null)
   const color = BANNER_COLORS[parseInt(address.slice(-2), 16) % 4];
   return {
     id: address,
-    name: profile?.name || shortAddress(address),
+    name: profile?.name || handleOf(address),
     avatar: "",
     rank,
     bannerId: `${rank.tier}-${color}`,

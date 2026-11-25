@@ -2,28 +2,41 @@
 
 // Practice bot: a real second player that runs in the player's own browser, so a judge alone can
 // play a full duel with nothing running on our side. It has its own ephemeral key (localStorage),
-// gets gas once from the player's wallet, claims test cUSDC from the faucet (USDCMock minted and
+// gets test gas once from the server drip (the player's wallet only as a fallback), claims test cUSDC from the faucet (USDCMock minted and
 // wrapped into Zama's cUSDCMock), joins the player's table, submits an encrypted basket through
 // the relayer SDK exactly like a human, and sometimes rebalances. It signs its own transactions.
 import { sendTransaction, waitForTransactionReceipt } from "@wagmi/core";
-import { parseEther, type Hex } from "viem";
+import { parseEther, parseEventLogs, type Hex, type Log } from "viem";
+import { asset } from "@/lib/asset";
 import { privateKeyToAccount } from "viem/accounts";
 import { ArenaFaucetAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
 import { ADDRESSES, CHAIN, MatchStatus } from "./config";
+import { JOIN_GAS } from "./arena";
 import { encryptBasket } from "./fhe";
 import { sessionClients, sessionWrite } from "./sessionKey";
 import { wagmiConfig } from "./wagmi";
 
 const KEY = `darwin-arena:practice-bot:${CHAIN.id}`;
 export const PRACTICE_BOT_NAME = "Practice Bot";
+
+/** Asks the server drip for test gas (no wallet prompt). True when a transfer was sent. */
+async function dripGas(address: Hex): Promise<boolean> {
+  try {
+    const res = await fetch(asset("/api/gas"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address }) });
+    const body = (await res.json()) as { ok?: boolean; funded?: boolean };
+    return !!body.ok && !!body.funded;
+  } catch {
+    return false;
+  }
+}
 /** Gas the player's wallet sends the bot once (FHE transactions are cheap on Sepolia). */
 const GAS_TOP_UP = parseEther("0.003");
 const MIN_GAS = parseEther("0.001");
 export function practiceBot() {
   const { account, pub } = sessionClients(true)!;
   // every transaction of the session key goes through one serialized queue (no nonce races)
-  const write = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
-    sessionWrite({ address, abi }, functionName, args);
+  const write = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = [], fixedGas?: bigint) =>
+    sessionWrite({ address, abi }, functionName, args, 0n, fixedGas);
 
   const read = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
     pub.readContract({ address, abi, functionName, args } as never) as Promise<unknown>;
@@ -34,6 +47,11 @@ export function practiceBot() {
     /** One-time gas for this browser's session key (autopilot + practice bot), from the player's wallet. */
     async fundGas(onStep: (s: string) => void) {
       if ((await pub.getBalance({ address: account.address })) < MIN_GAS) {
+        // the server drip first (no wallet prompt), the player's wallet only as a fallback
+        if (await dripGas(account.address)) {
+          for (let i = 0; i < 20 && (await pub.getBalance({ address: account.address })) < MIN_GAS; i++) await new Promise((r) => setTimeout(r, 2000));
+          if ((await pub.getBalance({ address: account.address })) >= MIN_GAS) return;
+        }
         onStep("Funding this browser's session key (0.003 SepETH, once)…");
         const hash = await sendTransaction(wagmiConfig, { to: account.address, value: GAS_TOP_UP });
         await waitForTransactionReceipt(wagmiConfig, { hash });
@@ -61,8 +79,15 @@ export function practiceBot() {
       if (profile.name !== PRACTICE_BOT_NAME) await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "setName", [PRACTICE_BOT_NAME]);
     },
 
-    async join(table: number) {
-      await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "joinTable", [table]);
+    /** Takes a seat; returns the match id it landed in. */
+    async join(table: number): Promise<bigint> {
+      const receipt = (await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "joinTable", [table], JOIN_GAS)) as { logs: Log[] };
+      const [ev] = parseEventLogs({ abi: DarwinArenaAbi, logs: receipt.logs, eventName: ["MatchCreated", "MatchJoined"] });
+      return ev ? ev.args.id : 0n;
+    },
+
+    async cancel(id: bigint) {
+      await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "cancel", [id]);
     },
 
     /** Encrypts a random valid basket in the browser and submits it with its input proof. */
