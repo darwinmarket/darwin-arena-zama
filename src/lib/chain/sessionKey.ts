@@ -50,13 +50,15 @@ export function sessionWrite(
   functionName: string,
   args: readonly unknown[] = [],
   value = 0n,
+  /** Fixed gas: skips the estimate, which a lagging public node may fail right after our last tx. */
+  fixedGas?: bigint,
 ) {
   const run = async () => {
     const c = sessionClients(true)!;
     for (let attempt = 0; ; attempt++) {
       try {
         const req = { address: target.address, abi: target.abi, functionName, args, account: c.account, value } as never;
-        const estimate = await c.pub.estimateContractGas(req);
+        const estimate = fixedGas ? fixedGas / 2n : await c.pub.estimateContractGas(req);
         const gas = estimate * 2n > TX_GAS_CAP ? TX_GAS_CAP : estimate * 2n;
         const pending = await c.pub.getTransactionCount({ address: c.account.address, blockTag: "pending" });
         const nonce = nextNonce === null ? pending : Math.max(nextNonce, pending);

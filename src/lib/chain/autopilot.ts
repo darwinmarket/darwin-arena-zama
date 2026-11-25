@@ -25,9 +25,9 @@ export const AUTOPILOT_GRACE = Number(process.env.NEXT_PUBLIC_AUTOPILOT_GRACE ??
 /** Tick period: short enough that a due mutation is revealed within a couple of seconds. */
 const TICK_MS = 2000;
 
-async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n) {
+async function call(functionName: string, args: readonly unknown[], target: { address: Hex; abi: readonly unknown[] } = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi }, value = 0n, fixedGas?: bigint) {
   if (!sessionClients()) throw new Error("no session key");
-  return sessionWrite(target, functionName, args, value);
+  return sessionWrite(target, functionName, args, value, fixedGas);
 }
 
 // ---------------------------------------------------------------- prices
@@ -121,7 +121,8 @@ async function perform(id: bigint, duty: string, m: OnChainMatch) {
     const k = Number(m.mutationsApplied);
     const [kind, asset] = await mutationHandles(id, k);
     const { values, proof } = await publicDecrypt([kind, asset]);
-    return call("applyMutation", [id, Number(values[0]), Number(values[1]), proof]);
+    // fixed gas (measured up to 2.6 M): no estimate against a node that may not see the last apply
+    return call("applyMutation", [id, Number(values[0]), Number(values[1]), proof], undefined, 0n, 4_000_000n);
   }
   if (duty === "finalize") {
     const [o, a, b] = await outcomeHandles(id);

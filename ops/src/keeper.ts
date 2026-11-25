@@ -17,6 +17,9 @@ const PRICE_INTERVAL_ACTIVE = Number(process.env.PRICE_INTERVAL ?? 20); // s, wh
 const PRICE_INTERVAL_IDLE = Number(process.env.PRICE_INTERVAL_IDLE ?? 300); // s
 const BACKFILL = 30n; // matches re-scanned at startup
 
+/** Fixed gas for applyMutation (measured up to 2.6 M with the leader beacon): no estimate. */
+const APPLY_GAS = 4_000_000n;
+
 export class Keeper {
   private readonly arena: Contract;
   private readonly oracle: Contract;
@@ -175,7 +178,7 @@ export class Keeper {
         const [kindH, assetH] = await this.arena.mutationHandles(id, k);
         const { values, proof } = await this.prefetch([kindH, assetH]);
         log("keeper", `match ${id}: applying mutation ${k} at ${Math.floor(Date.now() / 1000) - start}s`);
-        await send(this.arena, "applyMutation", id, values[0], values[1], proof);
+        await send(this.arena, "applyMutation", id, values[0], values[1], proof, { gasLimit: APPLY_GAS });
         this.applied.set(id, k + 1);
         log("keeper", `match ${id}: mutation ${k} applied (kind ${values[0]}, asset ${values[1]})`);
         return;
