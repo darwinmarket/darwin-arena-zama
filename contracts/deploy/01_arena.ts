@@ -69,7 +69,7 @@ const func: DeployFunction = async function (hre: HardhatRuntimeEnvironment) {
     stakeToken = wrapper.address;
   }
 
-  const faucet = await deploy("ArenaFaucet", { from: deployer, args: [stakeToken, FAUCET_AMOUNT, FAUCET_COOLDOWN], log: true });
+  const faucet = await deploy("ArenaFaucet", { from: deployer, args: [stakeToken, FAUCET_AMOUNT, FAUCET_COOLDOWN, FAUCET_AMOUNT * 1000], log: true });
   // Pyth: the official contract on Sepolia, Pyth's MockPyth elsewhere
   const pyth =
     hre.network.name === "sepolia"

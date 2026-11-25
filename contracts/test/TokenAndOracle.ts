@@ -1,7 +1,7 @@
 import { FhevmType } from "@fhevm/hardhat-plugin";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { expect } from "chai";
-import { fhevm } from "hardhat";
+import { ethers, fhevm } from "hardhat";
 import { BASE_PRICES, USDC, balanceOf, deployFixture, pushPrices, type Fixture } from "./helpers";
 
 describe("ArenaFaucet + confidential wrapper (cUSDCMock pattern)", function () {
@@ -12,12 +12,14 @@ describe("ArenaFaucet + confidential wrapper (cUSDCMock pattern)", function () {
     f = await deployFixture({ fund: false });
   });
 
-  it("mints the public underlying and wraps it: 100 encrypted cUSDC only the holder can decrypt", async function () {
+  it("sends 100 encrypted cUSDC out of its reserve, only the holder can decrypt them", async function () {
     await expect(f.faucet.connect(f.alice).claim()).to.emit(f.faucet, "Claimed");
     expect(await balanceOf(f, f.alice)).to.eq(100n * USDC);
+    // the first claim filled the reserve (one 250 chunk) and took 100 out of it
+    expect(await f.faucet.reserve()).to.eq(150n * USDC);
     // the underlying sits in the wrapper, not with the player
     expect(await f.usdc.balanceOf(f.alice.address)).to.eq(0n);
-    expect(await f.usdc.balanceOf(f.tokenAddress)).to.eq(100n * USDC);
+    expect(await f.usdc.balanceOf(f.tokenAddress)).to.eq(250n * USDC);
     const handle = await f.token.confidentialBalanceOf(f.alice.address);
     await expect(
       fhevm.userDecryptEuint(FhevmType.euint64, handle, f.tokenAddress, f.bob), // bob has no ACL
@@ -31,6 +33,26 @@ describe("ArenaFaucet + confidential wrapper (cUSDCMock pattern)", function () {
     await time.increase(3600);
     await f.faucet.connect(f.alice).claim();
     expect(await balanceOf(f, f.alice)).to.eq(200n * USDC);
+  });
+
+  it("a prefilled reserve: claims are plain confidential transfers, refilled when it runs low", async function () {
+    await expect(f.faucet.refill(2)).to.emit(f.faucet, "Refilled");
+    expect(await f.faucet.reserve()).to.eq(500n * USDC);
+    const s = await ethers.getSigners();
+    const [p1, p2, p3, p4, p5, p6] = s.slice(5, 11);
+    for (const p of [p1, p2, p3, p4]) await f.faucet.connect(p).claim();
+    expect(await f.faucet.reserve()).to.eq(100n * USDC);
+    await expect(f.faucet.claimFor(p5.address)).to.not.emit(f.faucet, "Refilled"); // exactly empties it
+    expect(await f.faucet.reserve()).to.eq(0n);
+    await expect(f.faucet.claimFor(p6.address)).to.emit(f.faucet, "Refilled"); // refills itself
+    expect(await f.faucet.reserve()).to.eq(150n * USDC);
+    for (const p of [p1, p5, p6]) expect(await balanceOf(f, p)).to.eq(100n * USDC);
+  });
+
+  it("with a zero cooldown, an account may claim as often as it likes", async function () {
+    const free = await (await ethers.getContractFactory("ArenaFaucet")).deploy(f.tokenAddress, 100n * USDC, 0, 1000n * USDC);
+    for (let i = 0; i < 3; i++) await free.connect(f.alice).claim();
+    expect(await balanceOf(f, f.alice)).to.eq(300n * USDC);
   });
 
   it("wraps like Zama's wrappers: 6 decimals, rate 1 for a 6-decimal underlying", async function () {
