@@ -2,8 +2,8 @@
 
 // Step 1: pick a table (stake), then sit down on chain in one transaction. `joinTable` pulls the
 // stake as an encrypted cUSDCMock transfer; the practice bot (this browser's session key, gas from
-// the server drip) sends its own seat the moment the stake is broadcast, so the race starts
-// against it right away. A human already waiting at the table is joined instead.
+// the server drip, prepared from the moment a wallet connects) sends its own seat the moment the
+// stake is broadcast, so the race starts against it right away. A human already waiting at the table is joined instead.
 import { useEffect, useState } from "react";
 import type { IconType } from "react-icons";
 import { GiCrossedSwords, GiCrown, GiSprout } from "react-icons/gi";
@@ -13,8 +13,7 @@ import { cancelMatch, joinTable, openMatchOfTable, type OnChainMatch, friendlyEr
 import { MatchStatus } from "@/lib/chain/config";
 import { toPlayer, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { STAKES } from "@/lib/mock";
-import { dripGas, practiceBot, warmPracticeBot } from "@/lib/chain/practiceBot";
-import { delegateClients } from "@/lib/chain/sessionKey";
+import { practiceBot, prewarmArena, warmPracticeBot } from "@/lib/chain/practiceBot";
 import { useProfile } from "@/lib/store";
 
 const TABLES: Record<number, { name: string; tag: string; icon: IconType; color: string }> = {
@@ -71,24 +70,9 @@ export function Lobby({
     return () => clearTimeout(t);
   }, [found, countdown, stake, onMatched]);
 
-  // get the practice bot ready while the player browses the lobby: test gas from the server drip,
-  // then faucet claim and arena approval from its own key (no wallet prompt)
-  const [botReady, setBotReady] = useState(false);
+  // the bot's seat is prepared from the moment a wallet connects (TopBar); again here in case
   useEffect(() => {
-    if (!isConnected) return;
-    let alive = true;
-    (async () => {
-      // the player's delegate key (v8: it locks the basket and rebalances) gets test gas too
-      const d = delegateClients(true);
-      if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < 3_000_000_000_000_000n)
-        await dripGas(d.account.address);
-      await practiceBot().fundGas(() => {}).catch(() => {});
-      const ok = await warmPracticeBot().catch(() => false);
-      if (alive) setBotReady(ok);
-    })();
-    return () => {
-      alive = false;
-    };
+    if (isConnected) void prewarmArena();
   }, [isConnected]);
 
   /**
@@ -107,25 +91,24 @@ export function Lobby({
       if (!address) return setPending(null);
       const table = STAKES.indexOf(stake);
       const bot = practiceBot();
-      let botSeat: Promise<bigint> | null = null;
       // a human already waiting at this table: the player joins them, no bot
       const human = (await openMatchOfTable(table)) !== 0n;
-      const ready = !human && (botReady || (await warmPracticeBot().catch(() => false)));
+      // the bot's prep runs while the wallet popup is open (already done in the usual case)
+      const botReady = human ? null : warmPracticeBot().catch(() => false);
+      let botSeat: Promise<bigint> | null = null;
       setPending("Your only signature: the encrypted stake, confirm in your wallet…");
       const id = await joinTable(table, () => {
-        setPending("Taking your seat, the bot races you to the table…");
-        if (ready) botSeat = bot.join(table);
+        setPending("Your rival is sitting down…");
+        // the bot sends its seat the moment the stake is broadcast: same block, or the next one
+        if (botReady)
+          botSeat = botReady.then(async (ok) => {
+            if (!ok) await bot.prepare(() => {});
+            return bot.join(table);
+          });
       });
       onJoined(id);
-      // the bot was not ready in time: it takes the seat as soon as it is
-      if (human) return;
-      const seat: Promise<bigint> =
-        botSeat ??
-        (async () => {
-          if (!(await warmPracticeBot().catch(() => false))) await bot.prepare(() => {});
-          return bot.join(table);
-        })();
-      const botId = await seat.catch(() => 0n);
+      if (!botSeat) return;
+      const botId = await (botSeat as Promise<bigint>).catch(() => 0n);
       if (botId && botId !== id) {
         // the player met a human: the bot leaves the match it opened (its stake comes back)
         await bot.cancel(botId).catch(() => {});
@@ -145,6 +128,7 @@ export function Lobby({
       const bot = practiceBot();
       setPending("Practice bot takes the seat…");
       if (!(await warmPracticeBot().catch(() => false))) await bot.prepare((step) => setPending(step));
+      setPending("Practice bot takes the seat…");
       await bot.join(match.table);
     } catch (e) {
       setError(friendlyError(e));
@@ -232,7 +216,7 @@ export function Lobby({
         </div>
 
         {error && <p className="mt-4 text-center text-sm text-[#ff3b5c]">{error}</p>}
-        {status === MatchStatus.Open && elapsed >= 20 && !pending && (
+        {status === MatchStatus.Open && elapsed >= 25 && !pending && (
           <div className="mt-4 flex flex-col items-center gap-2">
             <button
               onClick={callBot}

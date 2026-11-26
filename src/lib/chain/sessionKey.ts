@@ -19,7 +19,9 @@ const RETRYABLE = /nonce|underpriced|already known|replacement|timeout|fetch fai
 
 function browserKey(storageKey: string) {
   let clients: ReturnType<typeof makeClients> | null = null;
-  let queue: Promise<unknown> = Promise.resolve();
+  // one transaction at a time; an urgent one (the bot's seat) goes before anything still waiting
+  const waiting: { run: () => Promise<void>; urgent: boolean }[] = [];
+  let busy = false;
   let nextNonce: number | null = null;
 
   function makeClients(key: Hex) {
@@ -57,6 +59,8 @@ function browserKey(storageKey: string) {
     value = 0n,
     /** Fixed gas: skips the estimate, which a lagging public node may fail right after our last tx. */
     fixedGas?: bigint,
+    /** Jumps ahead of every transaction still waiting (not the one in flight). */
+    urgent = false,
   ) {
     const run = async () => {
       const c = getClients(true)!;
@@ -87,9 +91,22 @@ function browserKey(storageKey: string) {
         }
       }
     };
-    const p = queue.then(run, run);
-    queue = p.catch(() => undefined);
-    return p;
+    return new Promise<Awaited<ReturnType<typeof run>>>((resolve, reject) => {
+      const job = { run: () => run().then(resolve, reject), urgent };
+      if (urgent) waiting.splice(waiting.filter((j) => j.urgent).length, 0, job);
+      else waiting.push(job);
+      void pump();
+    });
+  }
+
+  async function pump() {
+    if (busy) return;
+    busy = true;
+    try {
+      for (let job = waiting.shift(); job; job = waiting.shift()) await job.run();
+    } finally {
+      busy = false;
+    }
   }
 
   return { key, clients: getClients, write };
