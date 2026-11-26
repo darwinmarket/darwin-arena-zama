@@ -13,7 +13,7 @@ import { ArenaFaucetAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./a
 import { ADDRESSES, CHAIN, MatchStatus } from "./config";
 import { JOIN_GAS } from "./arena";
 import { encryptBasket, encryptStake } from "./fhe";
-import { sessionClients, sessionWrite } from "./sessionKey";
+import { delegateClients, sessionClients, sessionWrite } from "./sessionKey";
 import { wagmiConfig } from "./wagmi";
 
 const KEY = `darwin-arena:practice-bot:${CHAIN.id}`;
@@ -32,11 +32,12 @@ export async function dripGas(address: Hex): Promise<boolean> {
 /** Gas the player's wallet sends the bot once (FHE transactions are cheap on Sepolia). */
 const GAS_TOP_UP = parseEther("0.003");
 const MIN_GAS = parseEther("0.003"); // a fixed-gas apply or seat reserves up to 0.0007 ETH
+const CLAIM_EVERY = 6n * 3600n;
 export function practiceBot() {
   const { account, pub } = sessionClients(true)!;
   // every transaction of the session key goes through one serialized queue (no nonce races)
-  const write = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = [], fixedGas?: bigint) =>
-    sessionWrite({ address, abi }, functionName, args, 0n, fixedGas);
+  const write = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = [], fixedGas?: bigint, urgent = false) =>
+    sessionWrite({ address, abi }, functionName, args, 0n, fixedGas, urgent);
 
   const read = (address: Hex, abi: readonly unknown[], functionName: string, args: readonly unknown[] = []) =>
     pub.readContract({ address, abi, functionName, args } as never) as Promise<unknown>;
@@ -44,32 +45,45 @@ export function practiceBot() {
   return {
     address: account.address,
 
-    /** One-time gas for this browser's session key (autopilot + practice bot), from the player's wallet. */
-    async fundGas(onStep: (s: string) => void) {
-      if ((await pub.getBalance({ address: account.address })) < MIN_GAS) {
-        // the server drip first (no wallet prompt), the player's wallet only as a fallback
-        if (await dripGas(account.address)) {
-          for (let i = 0; i < 20 && (await pub.getBalance({ address: account.address })) < MIN_GAS; i++) await new Promise((r) => setTimeout(r, 2000));
-          if ((await pub.getBalance({ address: account.address })) >= MIN_GAS) return;
-        }
-        onStep("Funding this browser's session key (0.003 SepETH, once)…");
-        const hash = await sendTransaction(wagmiConfig, { to: account.address, value: GAS_TOP_UP });
-        await waitForTransactionReceipt(wagmiConfig, { hash });
+    /** Test gas from the server drip, no wallet prompt. True once the key has enough. */
+    async dripGas() {
+      if ((await pub.getBalance({ address: account.address })) >= MIN_GAS) return true;
+      if (!(await dripGas(account.address))) return false;
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 1500));
+        if ((await pub.getBalance({ address: account.address })) >= MIN_GAS) return true;
       }
+      return false;
+    },
+
+    /** Gas for this browser's session key: the server drip, the player's wallet only as a fallback. */
+    async fundGas(onStep: (s: string) => void) {
+      if (await this.dripGas()) return;
+      onStep("Funding this browser's session key (0.003 SepETH, once)…");
+      const hash = await sendTransaction(wagmiConfig, { to: account.address, value: GAS_TOP_UP });
+      await waitForTransactionReceipt(wagmiConfig, { hash });
     },
 
     async hasGas() {
       return (await pub.getBalance({ address: account.address })) >= MIN_GAS;
     },
 
-    /** Gas, stake from the faucet, name. Each step is skipped once done (v8: no arena approval). */
+    /**
+     * Gas and stake money. The faucet has no limit and sends 1000 cUSDC (50 seats at the biggest
+     * table), so the bot claims on its first run and then only every few hours: its seat never
+     * waits behind a claim.
+     */
     async prepare(onStep: (s: string) => void, fund = true) {
       if (fund) await this.fundGas(onStep);
       const last = (await read(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, "lastClaim", [account.address])) as bigint;
-      if (last === 0n || BigInt(Math.floor(Date.now() / 1000)) > last + 3600n) {
+      if (last === 0n || BigInt(Math.floor(Date.now() / 1000)) > last + CLAIM_EVERY) {
         onStep("Practice bot claims test cUSDC…");
         await write(ADDRESSES.ArenaFaucet, ArenaFaucetAbi, "claim");
       }
+    },
+
+    /** Its display name: cosmetic, sent after the seat so it never delays it. */
+    async nameTag() {
       const profile = (await read(ADDRESSES.DarwinArena, DarwinArenaAbi, "getProfile", [account.address])) as { name: string };
       if (profile.name !== PRACTICE_BOT_NAME) await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "setName", [PRACTICE_BOT_NAME]);
     },
@@ -80,7 +94,7 @@ export function practiceBot() {
       const stake = ((await read(ADDRESSES.DarwinArena, DarwinArenaAbi, "tableStakes")) as readonly bigint[])[table];
       const { handle, proof } = await encryptStake(account.address, stake);
       const data = encodeAbiParameters([{ type: "uint8" }, { type: "address" }], [table, zeroAddress]);
-      const receipt = (await write(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, "confidentialTransferAndCall", [ADDRESSES.DarwinArena, handle, proof, data], JOIN_GAS)) as { logs: Log[] };
+      const receipt = (await write(ADDRESSES.StakeToken, ConfidentialTokenWrapperAbi, "confidentialTransferAndCall", [ADDRESSES.DarwinArena, handle, proof, data], JOIN_GAS, true)) as { logs: Log[] };
       const [ev] = parseEventLogs({ abi: DarwinArenaAbi, logs: receipt.logs, eventName: ["MatchCreated", "MatchJoined"] });
       return ev ? ev.args.id : 0n;
     },
@@ -118,20 +132,21 @@ export type PracticeBot = ReturnType<typeof practiceBot>;
 
 let warming: Promise<boolean> | null = null;
 /**
- * Prepares the bot's seat in the background (faucet claim, arena approval, name: one 12 s block
- * each), so that summoning it later is a single joinTable. Never asks the wallet: does nothing
- * until this browser's session key has gas. Resolves true when the bot is ready.
+ * Gets the bot's seat ready in the background, from the moment a wallet connects: test gas from
+ * the server drip, its first faucet claim, its name. Never asks the wallet. Resolves true once
+ * the bot can sit down in a single transaction.
  */
 export function warmPracticeBot(): Promise<boolean> {
   if (!sessionClients(true)) return Promise.resolve(false);
   warming ??= (async () => {
     const bot = practiceBot();
-    if (!(await bot.hasGas())) return false;
+    if (!(await bot.dripGas())) return false;
     await bot.prepare(() => {}, false);
+    void bot.nameTag().catch(() => {});
     return true;
   })().then(
     (ready) => {
-      if (!ready) warming = null; // try again once the session key is funded
+      if (!ready) warming = null; // try again later (drip rate limit, RPC hiccup)
       return ready;
     },
     (e) => {
@@ -141,6 +156,25 @@ export function warmPracticeBot(): Promise<boolean> {
   );
   return warming;
 }
+
+let arenaWarm: Promise<void> | null = null;
+/**
+ * Everything a match needs from this browser, started as soon as a wallet connects: gas for the
+ * player's delegate key and the bot's key (in parallel), then the bot's seat.
+ */
+export function prewarmArena(): Promise<void> {
+  arenaWarm ??= (async () => {
+    const d = delegateClients(true);
+    const delegate = (async () => {
+      if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < MIN_GAS) await dripGas(d.account.address);
+    })();
+    await Promise.all([delegate.catch(() => {}), warmPracticeBot().catch(() => false)]);
+  })().finally(() => {
+    arenaWarm = null;
+  });
+  return arenaWarm;
+}
+
 export const isPracticeBot = (address: string) =>
   typeof window !== "undefined" && !!localStorage.getItem(KEY) && privateKeyToAccount(localStorage.getItem(KEY) as Hex).address.toLowerCase() === address.toLowerCase();
 

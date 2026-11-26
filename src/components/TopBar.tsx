@@ -11,6 +11,7 @@ import { Corners, GLASS } from "@/components/game/Hud";
 import { faucet, friendlyError } from "@/lib/chain/arena";
 import { CHAIN, IS_LOCAL } from "@/lib/chain/config";
 import { CONNECT_EVENT, useCusdcBalance, useInvalidate, useWallet } from "@/lib/chain/hooks";
+import { prewarmArena } from "@/lib/chain/practiceBot";
 import { useProfile } from "@/lib/store";
 
 /** Petite action du dock (faucets) : icône + libellé, s'allume au survol */
@@ -150,6 +151,11 @@ export function TopBar() {
     window.addEventListener(CONNECT_EVENT, open);
     return () => window.removeEventListener(CONNECT_EVENT, open);
   }, []);
+  // the practice bot gets its gas and stake money while the player is still on the home page, so
+  // it sits down in the same block as the player's stake
+  useEffect(() => {
+    if (isConnected && !wrongChain) void prewarmArena();
+  }, [isConnected, wrongChain]);
   const { me } = useProfile();
   const balance = useCusdcBalance();
   const invalidate = useInvalidate();
