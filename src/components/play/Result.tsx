@@ -20,11 +20,12 @@ import {
   friendlyError,
   isBasketMinted,
   mintBasket,
+  scoreAt,
   settle as settleTx,
   weightHandles,
   type OnChainMatch,
 } from "@/lib/chain/arena";
-import { ADDRESSES, MatchStatus, OUTCOME, addressUrl, scorePercent } from "@/lib/chain/config";
+import { ADDRESSES, MatchStatus, OUTCOME, SCORE_PERCENT_DIVISOR, addressUrl, scorePercent } from "@/lib/chain/config";
 import { toPlayer, useArenaTiming, useDecrypt, useNow, useOnChainProfile, useWallet } from "@/lib/chain/hooks";
 import { ASSET_ORDER } from "@/lib/chain/config";
 import type { BasketLeg, Player } from "@/lib/types";
@@ -59,10 +60,37 @@ export function Result({
   const void_ = finalized && code === OUTCOME.Void;
   const draw = finalized && code === OUTCOME.Draw;
   const won = finalized && code === (side === 0 ? OUTCOME.AWins : OUTCOME.BWins);
-  const myScore = finalized ? scorePercent(match.finalScores[side]) : (local?.myScore ?? 0);
+  // Your own final score, exact, as soon as the settlement lands: the settle transaction makes the
+  // last checkpoint, so your decrypted score is the one the verdict will publish. Before that the
+  // podium shows the race's live estimate, marked as such.
+  const decrypt = useDecrypt();
+  const [settledScore, setSettledScore] = useState<number | null>(null);
+  const settledOnChain = status >= MatchStatus.Settled;
+  useEffect(() => {
+    if (!address || !settledOnChain || finalized) return;
+    let cancelled = false;
+    (async () => {
+      for (let attempt = 0; attempt < 10 && !cancelled; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 2000));
+        // read with the match in one call: handles from a node that has the settlement
+        const { match: m, pos, neg } = await scoreAt(matchId, address).catch(() => ({ match: null, pos: "", neg: "" }));
+        if (!m || Number(m.status) < MatchStatus.Settled) continue;
+        const [p, n] = await decrypt([
+          { handle: pos, contract: ADDRESSES.DarwinArena },
+          { handle: neg, contract: ADDRESSES.DarwinArena },
+        ]);
+        if (!cancelled) setSettledScore(Number(p - n) / SCORE_PERCENT_DIVISOR);
+        return;
+      }
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [address, matchId, settledOnChain, finalized, decrypt]);
+  const estimate = !finalized && settledScore === null;
+  const myScore = finalized ? scorePercent(match.finalScores[side]) : (settledScore ?? local?.myScore ?? 0);
   const oppScore = finalized ? scorePercent(match.finalScores[1 - side]) : NaN;
   // Your final basket (after swaps / rebalances), decrypted locally. The rival's stays encrypted.
-  const decrypt = useDecrypt();
   const [myBasket, setMyBasket] = useState<BasketLeg[]>(local?.myBasket ?? []);
   useEffect(() => {
     if (!address) return;
@@ -106,7 +134,7 @@ export function Result({
   const gap = Number.isFinite(oppScore) ? Math.abs(myScore - oppScore) : 0;
   const accent = !finalized ? "#ffc861" : void_ || draw ? "#2de2ff" : won ? "#ffc861" : "#ff3b5c";
   const meFirst = !finalized || won || draw || void_;
-  const mine = { p: me, s: myScore as number | null, c: ME, you: true };
+  const mine = { p: me, s: myScore as number | null, c: ME, you: true, estimate };
   const theirs = { p: rival, s: finalized ? (oppScore as number | null) : null, c: OPP, you: false };
   const first = meFirst ? mine : theirs;
   const second = meFirst ? theirs : mine;
@@ -280,7 +308,7 @@ function Step({
   gold,
 }: {
   place: string;
-  data: { p: Player; s: number | null; c: string; you: boolean };
+  data: { p: Player; s: number | null; c: string; you: boolean; estimate?: boolean };
   height: string;
   delay: number;
   gold?: boolean;
@@ -305,7 +333,13 @@ function Step({
           <GiPadlock className="h-5 w-5" style={{ color: data.c }} /> Encrypted
         </div>
       ) : (
-        <div className={`font-display text-2xl font-bold tabular-nums ${data.s >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}>{pctFine(data.s)}</div>
+        <div
+          className={`font-display text-2xl font-bold tabular-nums ${data.estimate ? "text-white/55" : data.s >= 0 ? "text-[#3dff8a]" : "text-[#ff3b5c]"}`}
+          title={data.estimate ? "Live estimate: your exact score is decrypted as soon as the settlement lands" : undefined}
+        >
+          {data.estimate && <span className="mr-1 text-base">≈</span>}
+          {pctFine(data.s)}
+        </div>
       )}
       <div
         className={`relative mt-3 grid w-full place-items-center overflow-hidden rounded-t-xl border-x border-t transition-all duration-700 ${height}`}
