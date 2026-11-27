@@ -34,8 +34,9 @@ function equalize(legs: BasketLeg[]): BasketLeg[] {
 }
 
 /** Basket legs (percent) -> the six on-chain weights in units of 5 %. */
-/** Seconds before the end of the draft at which an unlocked basket is locked automatically. */
-const AUTO_LOCK = 12;
+/** Seconds before the end of the draft at which an unlocked basket is locked automatically: an
+ * encryption (6 to 10 s) plus a Sepolia block or two must fit before the deadline. */
+const AUTO_LOCK = 25;
 const DEFAULT_PICKS = ["cWETH", "cWBTC", "cXAUt"];
 
 export function toWeights(legs: BasketLeg[]): number[] {
@@ -93,7 +94,8 @@ export function Draft({
       setLockedHere(true);
       onLocked(chosen);
     } catch (e) {
-      setError(friendlyError(e));
+      const late = Date.now() / 1000 > Number(match.draftDeadline);
+      setError(late ? "The draft closed before your basket landed on chain" : friendlyError(e));
     } finally {
       setStage(null);
     }

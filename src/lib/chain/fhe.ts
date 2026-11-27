@@ -120,12 +120,16 @@ self.onmessage = async ({ data }) => {
   }
 };`;
 
-let encWorker: Promise<Worker> | null = null;
+// Two workers: the player's and the practice bot's encryptions run side by side (one worker ran
+// them back to back: 9.7 s for two instead of 6.3 s, and the player's lock missed a draft).
+const POOL = 2;
+const encWorkers: (Promise<Worker> | null)[] = Array(POOL).fill(null);
+const busyEnc = Array(POOL).fill(0);
 const pendingEnc = new Map<number, { resolve: (r: EncResult) => void; reject: (e: Error) => void }>();
 let encSeq = 0;
 
-function getEncWorker(): Promise<Worker> {
-  encWorker ??= (async () => {
+function getEncWorker(slot: number): Promise<Worker> {
+  encWorkers[slot] ??= (async () => {
     const res = await fetch(RELAYER_SDK_URL);
     if (!res.ok) throw new Error(`relayer SDK: HTTP ${res.status}`);
     // the UMD bundle expects `window`; the CDN serves it as .cjs, which importScripts refuses
@@ -141,25 +145,28 @@ function getEncWorker(): Promise<Worker> {
     w.onerror = (e) => {
       for (const p of pendingEnc.values()) p.reject(new Error(e.message || "encryption worker crashed"));
       pendingEnc.clear();
-      encWorker = null;
+      encWorkers[slot] = null;
     };
     return w;
   })().catch((e) => {
-    encWorker = null;
+    encWorkers[slot] = null;
     throw e;
   });
-  return encWorker;
+  return encWorkers[slot]!;
 }
 
-/** Warms the encryption worker (SDK + WASM load) before the first stake. */
+/** Warms the encryption workers (SDK + WASM load) before the first stake. */
 export function prewarmEncryption() {
-  if (!IS_LOCAL && typeof Worker !== "undefined") void getEncWorker().catch(() => {});
+  if (IS_LOCAL || typeof Worker === "undefined") return;
+  for (let i = 0; i < POOL; i++) void getEncWorker(i).catch(() => {});
 }
 
 async function encrypt(contract: string, user: string, ops: EncOp[]): Promise<EncResult> {
   if (!IS_LOCAL && typeof Worker !== "undefined") {
+    const slot = busyEnc.indexOf(Math.min(...busyEnc));
+    busyEnc[slot]++;
     try {
-      const w = await getEncWorker();
+      const w = await getEncWorker(slot);
       const id = ++encSeq;
       return await new Promise<EncResult>((resolve, reject) => {
         pendingEnc.set(id, { resolve, reject });
@@ -167,6 +174,8 @@ async function encrypt(contract: string, user: string, ops: EncOp[]): Promise<En
       });
     } catch {
       // worker unavailable: encrypt on the page as before
+    } finally {
+      busyEnc[slot]--;
     }
   }
   const input = (await getFhe()).createEncryptedInput(contract, user);
