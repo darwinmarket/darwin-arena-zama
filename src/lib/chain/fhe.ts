@@ -95,14 +95,91 @@ async function createLocal(): Promise<FheInstance> {
   return mock as unknown as FheInstance;
 }
 
+// ---------------------------------------------------------------- encryption off the main thread
+// The input proof takes ~10 s of single-threaded WASM: on the page it froze the race (cars, clock)
+// for every stake, lock and rebalance, the practice bot's included. A Web Worker running its own
+// copy of the SDK does it instead; the page only waits. Falls back to the page's instance.
+
+type EncOp = ["add8" | "add64", number | bigint];
+type EncResult = { handles: Uint8Array[]; inputProof: Uint8Array };
+
+const WORKER_MAIN = `
+let inst;
+const ready = self.relayerSDK.initSDK();
+self.onmessage = async ({ data }) => {
+  const { id, network, contract, user, ops } = data;
+  try {
+    await ready;
+    inst ??= await self.relayerSDK.createInstance({ ...self.relayerSDK.SepoliaConfig, network });
+    const input = inst.createEncryptedInput(contract, user);
+    for (const [op, v] of ops) input[op](v);
+    const result = await input.encrypt();
+    self.postMessage({ id, result });
+  } catch (e) {
+    self.postMessage({ id, error: String((e && e.message) || e) });
+  }
+};`;
+
+let encWorker: Promise<Worker> | null = null;
+const pendingEnc = new Map<number, { resolve: (r: EncResult) => void; reject: (e: Error) => void }>();
+let encSeq = 0;
+
+function getEncWorker(): Promise<Worker> {
+  encWorker ??= (async () => {
+    const res = await fetch(RELAYER_SDK_URL);
+    if (!res.ok) throw new Error(`relayer SDK: HTTP ${res.status}`);
+    // the UMD bundle expects `window`; the CDN serves it as .cjs, which importScripts refuses
+    const code = `self.window = self;\n${await res.text()}\n${WORKER_MAIN}`;
+    const w = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+    w.onmessage = ({ data }: MessageEvent<{ id: number; result?: EncResult; error?: string }>) => {
+      const p = pendingEnc.get(data.id);
+      if (!p) return;
+      pendingEnc.delete(data.id);
+      if (data.result) p.resolve(data.result);
+      else p.reject(new Error(data.error ?? "encryption failed"));
+    };
+    w.onerror = (e) => {
+      for (const p of pendingEnc.values()) p.reject(new Error(e.message || "encryption worker crashed"));
+      pendingEnc.clear();
+      encWorker = null;
+    };
+    return w;
+  })().catch((e) => {
+    encWorker = null;
+    throw e;
+  });
+  return encWorker;
+}
+
+/** Warms the encryption worker (SDK + WASM load) before the first stake. */
+export function prewarmEncryption() {
+  if (!IS_LOCAL && typeof Worker !== "undefined") void getEncWorker().catch(() => {});
+}
+
+async function encrypt(contract: string, user: string, ops: EncOp[]): Promise<EncResult> {
+  if (!IS_LOCAL && typeof Worker !== "undefined") {
+    try {
+      const w = await getEncWorker();
+      const id = ++encSeq;
+      return await new Promise<EncResult>((resolve, reject) => {
+        pendingEnc.set(id, { resolve, reject });
+        w.postMessage({ id, network: SEPOLIA_RPC, contract, user, ops });
+      });
+    } catch {
+      // worker unavailable: encrypt on the page as before
+    }
+  }
+  const input = (await getFhe()).createEncryptedInput(contract, user);
+  for (const [op, v] of ops) input[op](v);
+  return input.encrypt();
+}
+
 const toHex = (b: Uint8Array) =>
   ("0x" + Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")) as `0x${string}`;
 
 /** Encrypts six weights (units of 5 %) for the arena, bound to `user`. */
 export async function encryptBasket(user: string, weights: number[]) {
-  const input = (await getFhe()).createEncryptedInput(ADDRESSES.DarwinArena, user);
-  for (const w of weights) input.add8(w);
-  const enc = await input.encrypt();
+  const enc = await encrypt(ADDRESSES.DarwinArena, user, weights.map((w): EncOp => ["add8", w]));
   return {
     handles: enc.handles.map(toHex) as unknown as readonly [
       `0x${string}`,
@@ -118,7 +195,7 @@ export async function encryptBasket(user: string, weights: number[]) {
 
 /** Encrypts a stake amount (6 decimals) for the stake token, bound to `user` (the sender). */
 export async function encryptStake(user: string, amount: bigint) {
-  const enc = await (await getFhe()).createEncryptedInput(ADDRESSES.StakeToken, user).add64(amount).encrypt();
+  const enc = await encrypt(ADDRESSES.StakeToken, user, [["add64", amount]]);
   return { handle: toHex(enc.handles[0]), proof: toHex(enc.inputProof) };
 }
 

@@ -12,7 +12,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { ArenaFaucetAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
 import { ADDRESSES, CHAIN, MatchStatus } from "./config";
 import { JOIN_GAS } from "./arena";
-import { encryptBasket, encryptStake } from "./fhe";
+import { encryptBasket, encryptStake, prewarmEncryption } from "./fhe";
 import { delegateClients, sessionClients, sessionWrite } from "./sessionKey";
 import { wagmiConfig } from "./wagmi";
 
@@ -164,6 +164,7 @@ let arenaWarm: Promise<void> | null = null;
  */
 export function prewarmArena(): Promise<void> {
   arenaWarm ??= (async () => {
+    prewarmEncryption();
     const d = delegateClients(true);
     const delegate = (async () => {
       if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < MIN_GAS) await dripGas(d.account.address);
