@@ -15,7 +15,9 @@ const AMOUNT = parseEther("0.01");
 const LOW = parseEther("0.004");
 const RESERVE = parseEther("0.02"); // stop dripping before the drip wallet runs dry
 const WINDOW_MS = 10 * 60_000;
-const PER_CLIENT = 3; // a browser has two keys (session + delegate), plus a retry
+// a browser has two keys (session + delegate) funded at the same moment, plus retries; a judge may
+// try a few fresh browsers from one network: the per-address window is the real guard
+const PER_CLIENT = 8;
 const recent = new Map<string, number>(); // address -> next allowed time
 const clients = new Map<string, { count: number; reset: number }>();
 
@@ -41,8 +43,47 @@ export async function POST(req: NextRequest) {
   if (!c || now >= c.reset) clients.set(client, { count: 1, reset: now + WINDOW_MS });
   else c.count++;
   const wallet = createWalletClient({ chain: sepolia, transport: http(SEPOLIA_RPC), account });
-  const block = await pub.getBlock();
+  try {
+    const hash = await serialized(() => send(pub, wallet, address as Hex));
+    return NextResponse.json({ ok: true, funded: true, hash });
+  } catch (e) {
+    recent.delete(address.toLowerCase()); // let the browser retry
+    return NextResponse.json({ ok: false, reason: String((e as Error).message ?? e).slice(0, 120) }, { status: 502 });
+  }
+}
+
+// A new player's two keys ask for gas at the same moment: two sends from the drip key raced for
+// one nonce and one failed (HTTP 500, then the player was asked to fund the key from their wallet).
+// Sends are chained within an instance, and a nonce clash with another instance is retried.
+let chain: Promise<unknown> = Promise.resolve();
+function serialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => {});
+  return run;
+}
+
+async function send(
+  pub: ReturnType<typeof createPublicClient>,
+  wallet: ReturnType<typeof createWalletClient>,
+  to: Hex,
+): Promise<Hex> {
   const tip = 100_000_000n; // 0.1 gwei: next block
-  const hash = await wallet.sendTransaction({ to: address, value: AMOUNT, maxPriorityFeePerGas: tip, maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip });
-  return NextResponse.json({ ok: true, funded: true, hash });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const block = await pub.getBlock();
+      const nonce = await pub.getTransactionCount({ address: wallet.account!.address, blockTag: "pending" });
+      return await wallet.sendTransaction({
+        account: wallet.account!,
+        chain: sepolia,
+        to,
+        value: AMOUNT,
+        nonce,
+        maxPriorityFeePerGas: tip,
+        maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip,
+      });
+    } catch (e) {
+      if (attempt >= 3 || !/nonce|underpriced|already known|replacement/i.test(String((e as Error).message))) throw e;
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    }
+  }
 }

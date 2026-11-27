@@ -6,6 +6,7 @@ import { ArenaFaucetAbi, ArenaPriceOracleAbi, BasketMinterAbi, ConfidentialToken
 import { ADDRESSES } from "./config";
 import { encryptBasket, encryptStake, publicDecrypt, type Eip712 } from "./fhe";
 import { delegateClients, delegateWrite } from "./sessionKey";
+import { asset } from "@/lib/asset";
 import { wagmiConfig } from "./wagmi";
 
 const arena = { address: ADDRESSES.DarwinArena, abi: DarwinArenaAbi } as const;
@@ -128,8 +129,17 @@ async function send(request: WriteRequest, onBroadcast?: () => void, minGas = 0n
 export async function faucet() {
   const player = getAccount(wagmiConfig).address;
   const d = delegateClients(true);
-  if (player && d && (await d.pub.getBalance({ address: d.account.address })) > 300_000_000_000_000n)
-    return delegateWrite(faucetContract, "claimFor", [player]);
+  if (player && d) {
+    // a click right after connecting: the key's gas drip is still a block away. Wait for it (a
+    // few seconds) instead of asking the player to sign the claim themselves.
+    for (let i = 0; i < 12; i++) {
+      if ((await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) > 300_000_000_000_000n)
+        return delegateWrite(faucetContract, "claimFor", [player]);
+      if (i === 0)
+        void fetch(asset("/api/gas"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: d.account.address }) }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
   return send({ ...faucetContract, functionName: "claim" });
 }
 
