@@ -11,7 +11,7 @@ import {ArenaPriceOracle} from "./ArenaPriceOracle.sol";
 /// @title DarwinArena
 /// @notice 1v1 confidential crypto-basket duels on the Zama Protocol.
 ///
-/// Players stake confidential cUSDC on a table, draft an *encrypted* basket of 3 to 5 assets
+/// Players stake confidential cUSDC on a table, draft an *encrypted* basket of 2 to 6 assets
 /// (weights in 5 % steps summing to 100 %), then watch a 5 minute duel scored on public oracle
 /// prices. Three mutations (DOUBLE / FREEZE / SWAP) are drawn with the FHEVM encrypted PRNG when
 /// the match is filled and stay hidden until they fire. Each player may rebalance twice.
@@ -29,8 +29,8 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step, IERC7984Receiver {
     uint256 public constant ASSET_COUNT = 6;
     /// @notice Weights are expressed in units of 5 %: a full basket is 20 units.
     uint32 public constant FULL_BASKET_UNITS = 20;
-    uint32 public constant MIN_LEGS = 3;
-    uint32 public constant MAX_LEGS = 5;
+    uint32 public constant MIN_LEGS = 2;
+    uint32 public constant MAX_LEGS = 6;
     uint8 public constant MAX_REBALANCES = 2;
     uint8 public constant MUTATION_COUNT = 3;
     uint8 public constant MAX_MULTIPLIER = 4;
@@ -606,7 +606,7 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step, IERC7984Receiver {
         }
     }
 
-    /// @dev Encrypted rule check: total = 20 units (100 %) and 3 to 5 non-zero legs. Weights are
+    /// @dev Encrypted rule check: total = 20 units (100 %) and 2 to 6 non-zero legs. Weights are
     ///      non-negative 8-bit inputs widened to 32 bits, so the sum cannot wrap and a total of 20
     ///      already bounds every single weight to 20.
     function _validate(euint32[6] memory w) private returns (ebool) {

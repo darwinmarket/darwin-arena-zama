@@ -11,9 +11,9 @@ import { Status, short } from "./keeper";
 const JOIN_DELAY = Number(process.env.BOT_JOIN_DELAY ?? 8); // s a human waits before the bot sits down
 const REBALANCE_CHANCE = 0.6;
 
-/** Random valid basket: 3 to 5 legs, 20 units of 5 %, every leg at least 5 %. */
+/** Random valid basket: 2 to 6 legs, 20 units of 5 %, every leg at least 5 %. */
 export function randomBasket(rand = Math.random): number[] {
-  const legs = 3 + Math.floor(rand() * 3);
+  const legs = 2 + Math.floor(rand() * 5);
   const assets = [0, 1, 2, 3, 4, 5].sort(() => rand() - 0.5).slice(0, legs);
   const w = [0, 0, 0, 0, 0, 0];
   for (const a of assets) w[a] = 1;
