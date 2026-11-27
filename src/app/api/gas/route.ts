@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, funded: true, hash });
   } catch (e) {
     recent.delete(address.toLowerCase()); // let the browser retry
-    return NextResponse.json({ ok: false, reason: String((e as Error).message ?? e).slice(0, 120) }, { status: 502 });
+    return NextResponse.json({ ok: false, reason: String((e as Error).message ?? e).slice(0, 120) }, { status: 503 });
   }
 }
 
@@ -68,10 +68,14 @@ async function send(
   to: Hex,
 ): Promise<Hex> {
   const tip = 100_000_000n; // 0.1 gwei: next block
+  let tried = -1;
   for (let attempt = 0; ; attempt++) {
     try {
       const block = await pub.getBlock();
-      const nonce = await pub.getTransactionCount({ address: wallet.account!.address, blockTag: "pending" });
+      const pending = await pub.getTransactionCount({ address: wallet.account!.address, blockTag: "pending" });
+      // another instance took this nonce and the node we read from has not seen it yet: next one
+      const nonce = Math.max(pending, tried + 1);
+      tried = nonce;
       return await wallet.sendTransaction({
         account: wallet.account!,
         chain: sepolia,
@@ -82,8 +86,11 @@ async function send(
         maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + tip,
       });
     } catch (e) {
-      if (attempt >= 3 || !/nonce|underpriced|already known|replacement/i.test(String((e as Error).message))) throw e;
-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      // viem wraps the node's reason ("replacement transaction underpriced") in a generic message
+      const err = e as { message?: string; details?: string; cause?: { message?: string; details?: string } };
+      const why = [err.message, err.details, err.cause?.message, err.cause?.details].join(" ");
+      if (attempt >= 4 || !/nonce|underpriced|already known|replacement/i.test(why)) throw e;
+      await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
     }
   }
 }
