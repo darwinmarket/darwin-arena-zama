@@ -406,6 +406,9 @@ export function useRoundPrices(roundId?: bigint) {
     },
     enabled: roundId !== undefined,
     staleTime: Infinity,
+    // a race's first round can be asked for before it is pushed: keep asking
+    retry: 60,
+    retryDelay: 2000,
   });
 }
 

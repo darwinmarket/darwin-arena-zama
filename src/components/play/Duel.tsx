@@ -13,8 +13,8 @@ import { GiChemicalDrop, GiPadlock, GiSnowflake1, GiCycle } from "react-icons/gi
 import type { IconType } from "react-icons";
 import { fmtClock } from "@/components/game/GameTimer";
 import { TokenCoin } from "@/components/game/TokenCoin";
-import { leadHandle, mutationHandles, rebalance as rebalanceTx, scoreHandles, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
-import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR } from "@/lib/chain/config";
+import { leadHandle, mutationHandles, rebalance as rebalanceTx, scoreAt, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR, START_MAX_AGE } from "@/lib/chain/config";
 import { publicDecrypt } from "@/lib/chain/fhe";
 import {
   toPlayer,
@@ -85,8 +85,15 @@ export function useLiveDuel({
   const now = useNow();
   const { data: timing } = useArenaTiming();
   const { data: live } = useLivePrices(2000);
-  const { data: start } = useRoundPrices(match.startRoundId);
-  const { data: checkpoint } = useRoundPrices(match.lastRoundId);
+  // The chain does not take an idle oracle's old price as the start price (no game for a while:
+  // the last round can be an hour old): the race then counts from the next round. Mirror it, so
+  // the live score never counts a move the chain skips (DarwinArena.START_MAX_AGE).
+  const { data: startRound } = useRoundPrices(match.startRoundId);
+  const idleStart = !!startRound && startRound.timestamp + START_MAX_AGE < Number(match.startAt);
+  const startId = idleStart ? match.startRoundId + 1n : match.startRoundId;
+  const { data: freshStart } = useRoundPrices(idleStart ? startId : undefined);
+  const start = idleStart ? freshStart : startRound;
+  const { data: checkpoint } = useRoundPrices(match.lastRoundId > startId ? match.lastRoundId : startId);
   const { data: oracleStatus } = useOracleStatus();
   // market prices at the checkpoint and at the start: the live part of the score and the per-asset
   // moves are measured market-to-market (no jump when oracle and market prices differ slightly)
@@ -219,13 +226,19 @@ export function useLiveDuel({
     if (!address) return;
     let cancelled = false;
     (async () => {
-      const [pos, neg] = await scoreHandles(matchId, address);
-      if (ZERO_HANDLE.test(pos) && ZERO_HANDLE.test(neg)) return; // stale read: keep the last score
-      const [p, n] = await decrypt([
-        { handle: pos, contract: ADDRESSES.DarwinArena },
-        { handle: neg, contract: ADDRESSES.DarwinArena },
-      ]);
-      if (!cancelled) setCheckpointScore(Number(p - n) / SCORE_PERCENT_DIVISOR);
+      // the handles must come from a node that has the checkpoint: read with the match, in one call
+      for (let attempt = 0; attempt < 8 && !cancelled; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 2000));
+        const { match: m, pos, neg } = await scoreAt(matchId, address).catch(() => ({ match: null, pos: "", neg: "" }));
+        if (!m || m.lastRoundId < match.lastRoundId) continue; // lagging node: read again
+        if (ZERO_HANDLE.test(pos) && ZERO_HANDLE.test(neg)) continue;
+        const [p, n] = await decrypt([
+          { handle: pos, contract: ADDRESSES.DarwinArena },
+          { handle: neg, contract: ADDRESSES.DarwinArena },
+        ]);
+        if (!cancelled) setCheckpointScore(Number(p - n) / SCORE_PERCENT_DIVISOR);
+        return;
+      }
     })().catch(() => {});
     return () => {
       cancelled = true;

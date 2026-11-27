@@ -1,5 +1,5 @@
 // Thin typed client of the arena contracts (reads + writes), on top of wagmi core actions.
-import { getAccount, getPublicClient, readContract, signTypedData, waitForTransactionReceipt, writeContract } from "@wagmi/core";
+import { getAccount, getPublicClient, multicall, readContract, signTypedData, waitForTransactionReceipt, writeContract } from "@wagmi/core";
 import { estimateContractGas } from "viem/actions";
 import { encodeAbiParameters, parseEventLogs, type Abi, type Hex } from "viem";
 import { ArenaFaucetAbi, ArenaPriceOracleAbi, BasketMinterAbi, ConfidentialTokenWrapperAbi, DarwinArenaAbi } from "./abis";
@@ -30,6 +30,19 @@ export const weightHandles = (id: bigint, player: Hex) =>
   readContract(wagmiConfig, { ...arena, functionName: "weightHandles", args: [id, player] });
 export const scoreHandles = (id: bigint, player: Hex) =>
   readContract(wagmiConfig, { ...arena, functionName: "scoreHandles", args: [id, player] });
+/** A player's score handles read in the same call (same node, same block) as the match, so they
+ *  are known to reflect at least that match state: a load-balanced RPC answering two separate
+ *  reads from two nodes can return handles older than the checkpoint the match shows. */
+export async function scoreAt(id: bigint, player: Hex) {
+  const [match, [pos, neg]] = await multicall(wagmiConfig, {
+    contracts: [
+      { ...arena, functionName: "getMatch", args: [id] },
+      { ...arena, functionName: "scoreHandles", args: [id, player] },
+    ],
+    allowFailure: false,
+  });
+  return { match, pos, neg };
+}
 export const leadHandle = (id: bigint) => readContract(wagmiConfig, { ...arena, functionName: "leadHandle", args: [id] });
 export const mutationHandles = (id: bigint, k: number) =>
   readContract(wagmiConfig, { ...arena, functionName: "mutationHandles", args: [id, k] });

@@ -187,7 +187,36 @@ export function useAutopilot(
 
   useEffect(() => {
     if (!id || !match || !timing) return;
+    // Prices run beside the duties, never behind them: the practice bot's draft (encryption + a
+    // block) used to hold the tick for the whole draft, so no round was pushed and a race could
+    // start on an hour-old price. A round is also pushed during the grid, so the race starts on it.
+    const pushPrices = () => {
+      const now = Math.floor(Date.now() / 1000);
+      // a fresh round when the oracle is stale (Pyth first, bounded public fallback), also while
+      // waiting for a rival and during the draft, so the oracle has caught up with the market by
+      // the time the duel starts (a lagging fallback asset would otherwise jump at the start)
+      const s = Number(match.status);
+      // a price push holds the key's queue for a block (12 s): skip it only when the next
+      // mutation must be sent within that block. Skipping whenever a mutation was "near" (they
+      // come every 15 s) left a whole race without a single price round: both scores stayed 0.
+      const nextApplied = Number(match.mutationsApplied);
+      const sendAt = nextApplied < 3 ? sendTimeFor(Number(match.startAt) + timing.offsets[nextApplied], slotTs) : Infinity;
+      const mutationSoon = s === MatchStatus.Live && now < sendAt && now + 12 > sendAt;
+      if (!mutationSoon && (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live)) {
+        // not awaited: the next tick must be free to send a due mutation while this one mines
+        if (!pushing.current) {
+          pushing.current = true;
+          const stale = s === MatchStatus.Live ? PRICE_STALE_LIVE : PRICE_STALE;
+          void pushPricesIfStale(Math.floor(Date.now() / 1000), stale)
+            .catch(() => null)
+            .finally(() => {
+              pushing.current = false;
+            });
+        }
+      }
+    };
     const tick = async () => {
+      pushPrices();
       if (busy.current) return;
       busy.current = true;
       try {
@@ -229,28 +258,6 @@ export function useAutopilot(
           setStatus(DUTY_LABEL[duty] ?? `Autopilot: ${duty}…`);
           await perform(id, duty, match);
           done.current.add(key);
-        }
-        // 3. prices: a fresh round when the oracle is stale (Pyth first, bounded public fallback).
-        //    Also while waiting for a rival, so the oracle has caught up with the market by the
-        //    time the duel starts (a lagging fallback asset would otherwise jump at the start).
-        const s = Number(match.status);
-        // a price push holds the key's queue for a block (12 s): skip it only when the next
-        // mutation must be sent within that block. Skipping whenever a mutation was "near" (they
-        // come every 15 s) left a whole race without a single price round: both scores stayed 0.
-        const nextApplied = Number(match.mutationsApplied);
-        const sendAt = nextApplied < 3 ? sendTimeFor(Number(match.startAt) + timing.offsets[nextApplied], slotTs) : Infinity;
-        const mutationSoon = s === MatchStatus.Live && now < sendAt && now + 12 > sendAt;
-        if (!mutationSoon && (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live)) {
-          // not awaited: the next tick must be free to send a due mutation while this one mines
-          if (!pushing.current) {
-            pushing.current = true;
-            const stale = s === MatchStatus.Live ? PRICE_STALE_LIVE : PRICE_STALE;
-            void pushPricesIfStale(Math.floor(Date.now() / 1000), stale)
-              .catch(() => null)
-              .finally(() => {
-                pushing.current = false;
-              });
-          }
         }
         setStatus(null);
       } catch (e) {

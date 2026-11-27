@@ -46,6 +46,9 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step, IERC7984Receiver {
     uint32 public constant WIN_POINTS = 20;
     uint32 public constant LOSS_POINTS = 16;
     uint8 public constant NO_ASSET = type(uint8).max;
+    /// @notice A start price older than this before the green light is not a start price: the
+    ///         race then counts from the first round pushed after it (no idle-oracle moves).
+    uint64 public constant START_MAX_AGE = 30;
 
     // ---------------------------------------------------------------- types
 
@@ -669,8 +672,15 @@ contract DarwinArena is ZamaEthereumConfig, Ownable2Step, IERC7984Receiver {
     ///      exactly nothing over its freeze window, whenever the checkpoint is triggered.
     function _checkpoint(uint256 id, uint256 roundId) private {
         Match storage m = _matches[id];
-        // Scores count from the green light: price moves during the grid are skipped.
+        // Scores count from the green light: price moves during the grid are skipped. A round
+        // pushed long before the start (an oracle left idle between games) would score the whole
+        // idle period as race moves: the race then starts at the first round after the light.
         uint256 base = oracle.roundAtOrBefore(m.startAt);
+        (uint64 baseAt, ) = oracle.getRound(base);
+        if (baseAt + START_MAX_AGE < m.startAt) {
+            if (roundId <= base) return;
+            base += 1;
+        }
         if (base > m.lastRoundId) m.lastRoundId = base;
         if (roundId <= m.lastRoundId) return;
         if (m.frozenAsset != NO_ASSET) {

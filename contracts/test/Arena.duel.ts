@@ -151,6 +151,25 @@ describe("DarwinArena: duel", function () {
       expect(sa.neg).to.eq(0n);
     });
 
+    it("an idle oracle's old price is not the start price: the race counts from the first fresh round", async function () {
+      // the last round is far older than the green light (no game for a while)
+      await time.increase(3_000);
+      const id = await startDuel(f, A, B, 1, { idleOracle: true });
+      await at(f, id, 5);
+      await pushMoves(f, [9_900, 10_000, 10_000, 10_000, 10_000, 10_000]); // first round of the race: WETH -1 % vs the idle price
+      await at(f, id, 10);
+      await rebalance(f, id, f.alice, A); // checkpoint: nothing moved since the first fresh round
+      let sa = await scoreOf(f, id, f.alice);
+      expect(sa.pos).to.eq(0n);
+      expect(sa.neg).to.eq(0n);
+      await at(f, id, 30);
+      await pushMoves(f, [10_098, 10_000, 10_000, 10_000, 10_000, 10_000]); // WETH +2 % from the first fresh round
+      await at(f, id, TIMING.mutationOffsets[0]);
+      await revealAndApply(f, id);
+      sa = await scoreOf(f, id, f.alice);
+      expect(sa.pos - sa.neg).to.eq(10n * 20_000n);
+    });
+
     it("no rebalance on the grid, before the green light", async function () {
       const id = await startDuel(f, A, B);
       const { handles, proof } = await encryptBasket(f, f.alice, B);

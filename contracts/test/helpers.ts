@@ -115,9 +115,11 @@ export async function seat(f: Fixture, table = 1, a = f.alice, b = f.bob): Promi
   return id;
 }
 
-export async function startDuel(f: Fixture, wa: number[], wb: number[], table = 1): Promise<bigint> {
+export async function startDuel(f: Fixture, wa: number[], wb: number[], table = 1, opts: { idleOracle?: boolean } = {}): Promise<bigint> {
   const id = await seat(f, table);
   await submit(f, id, f.alice, wa);
+  // a live oracle: a round at the base prices just before the green light (the keeper's grid push)
+  if (!opts.idleOracle) await pushMoves(f, [10_000, 10_000, 10_000, 10_000, 10_000, 10_000]);
   await submit(f, id, f.bob, wb);
   return id;
 }
