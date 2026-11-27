@@ -59,6 +59,8 @@ export const isOperator = (holder: Hex) =>
   readContract(wagmiConfig, { ...token, functionName: "isOperator", args: [holder, ADDRESSES.DarwinArena] });
 export const lastFaucetClaim = (holder: Hex) =>
   readContract(wagmiConfig, { ...faucetContract, functionName: "lastClaim", args: [holder] });
+export const roundAtOrBefore = (ts: bigint) =>
+  readContract(wagmiConfig, { ...oracle, functionName: "roundAtOrBefore", args: [ts] });
 export const getRound = (roundId: bigint) =>
   readContract(wagmiConfig, { ...oracle, functionName: "getRound", args: [roundId] });
 export const latestRound = () => readContract(wagmiConfig, { ...oracle, functionName: "latest" });
