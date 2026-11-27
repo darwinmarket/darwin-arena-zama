@@ -225,7 +225,15 @@ function matchIsBehind(next: arena.OnChainMatch, prev: arena.OnChainMatch) {
 export function useMatch(id: bigint | null, interval = 3000) {
   return useQuery({
     queryKey: ["match", id?.toString()],
-    queryFn: () => arena.getMatch(id!),
+    queryFn: async () => {
+      const m = await arena.getMatch(id!);
+      // a node that has not seen the match yet returns an empty struct (status None, table 0): the
+      // lobby flashed "Find an opponent / Race for 1 cUSDC" between the stake and the countdown
+      if (Number(m.status) === MatchStatus.None) throw new Error("match not visible on this node yet");
+      return m;
+    },
+    retry: 8,
+    retryDelay: 1000,
     enabled: id !== null && id > 0n,
     refetchInterval: interval,
     structuralSharing: (prev: unknown, next: unknown) =>
