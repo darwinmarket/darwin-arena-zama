@@ -978,6 +978,19 @@ export const DarwinArenaAbi = [
   },
   {
     "inputs": [],
+    "name": "START_MAX_AGE",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "WIN_POINTS",
     "outputs": [
       {

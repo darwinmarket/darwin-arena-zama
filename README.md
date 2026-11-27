@@ -23,11 +23,11 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0x34289d4d62212EAc2910A1613d57269287fDe22B`](https://sepolia.etherscan.io/address/0x34289d4d62212EAc2910A1613d57269287fDe22B) | the game |
+| `DarwinArena` | [`0xb77d9aD55576605c828eAc9Dd4110Fb94b6D86d6`](https://sepolia.etherscan.io/address/0xb77d9aD55576605c828eAc9Dd4110Fb94b6D86d6) | the game |
 | `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
 | Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
 | `ArenaFaucet` | [`0x578e16Dd9D005bF797771990E5feFD932901717f`](https://sepolia.etherscan.io/address/0x578e16Dd9D005bF797771990E5feFD932901717f) | one-click test stake: a confidential transfer out of a ready encrypted cUSDCMock reserve (10M, refills itself) |
-| `BasketMinter` | [`0xCEe13Bc1D1fd050e1093a335A3330DED222BF84f`](https://sepolia.etherscan.io/address/0xCEe13Bc1D1fd050e1093a335A3330DED222BF84f) | winners mint their basket as confidential tokens |
+| `BasketMinter` | [`0xf160e4d4F3b3F1363384FA769b8591f0b769d612`](https://sepolia.etherscan.io/address/0xf160e4d4F3b3F1363384FA769b8591f0b769d612) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
