@@ -13,8 +13,8 @@ import { GiChemicalDrop, GiPadlock, GiSnowflake1, GiCycle } from "react-icons/gi
 import type { IconType } from "react-icons";
 import { fmtClock } from "@/components/game/GameTimer";
 import { TokenCoin } from "@/components/game/TokenCoin";
-import { leadHandle, mutationHandles, rebalance as rebalanceTx, scoreAt, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
-import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, SCORE_PERCENT_DIVISOR, START_MAX_AGE } from "@/lib/chain/config";
+import { getRound, leadHandle, mutationHandles, rebalance as rebalanceTx, roundAtOrBefore, scoreAt, weightHandles, type OnChainMatch, friendlyError } from "@/lib/chain/arena";
+import { ADDRESSES, ASSET_ORDER, MUTATION_KINDS, MatchStatus, NO_ASSET, PRICE_DECIMALS, SCORE_PERCENT_DIVISOR, START_MAX_AGE } from "@/lib/chain/config";
 import { publicDecrypt } from "@/lib/chain/fhe";
 import {
   toPlayer,
@@ -93,7 +93,8 @@ export function useLiveDuel({
   const startId = idleStart ? match.startRoundId + 1n : match.startRoundId;
   const { data: freshStart } = useRoundPrices(idleStart ? startId : undefined);
   const start = idleStart ? freshStart : startRound;
-  const { data: checkpoint } = useRoundPrices(match.lastRoundId > startId ? match.lastRoundId : startId);
+  const checkpointId = match.lastRoundId > startId ? match.lastRoundId : startId;
+  const { data: checkpoint } = useRoundPrices(checkpointId);
   const { data: oracleStatus } = useOracleStatus();
   // market prices at the checkpoint and at the start: the live part of the score and the per-asset
   // moves are measured market-to-market (no jump when oracle and market prices differ slightly)
@@ -245,14 +246,39 @@ export function useLiveDuel({
     };
   }, [address, matchId, match.lastRoundId, decrypt]);
 
+  // At the bell the settlement scores up to the last oracle round before it, not the market at the
+  // bell: from then on the segment is measured on that round, so the podium's number is the one
+  // the verdict will publish (the live market can have moved since that round).
+  const { data: bellRound } = useQuery({
+    queryKey: ["bell-round", matchId.toString()],
+    queryFn: async () => {
+      await new Promise((r) => setTimeout(r, 1500)); // the bell's block is mined on every node
+      const id = await roundAtOrBefore(BigInt(endAt));
+      const [, prices] = await getRound(id);
+      return { id, prices: Object.fromEntries(ASSET_ORDER.map((s, i) => [s, Number(prices[i]) / 10 ** PRICE_DECIMALS])) as Record<string, number> };
+    },
+    enabled: endAt > 0 && now >= endAt,
+    staleTime: Infinity,
+    retry: 4,
+    retryDelay: 1500,
+  });
   const segment = useMemo(() => {
-    if (!live || !checkpoint || now < startAt) return 0;
+    if (!checkpoint || now < startAt) return 0;
+    if (bellRound) {
+      if (bellRound.id <= checkpointId) return 0;
+      return ASSET_ORDER.reduce((acc, s, i) => {
+        if (s === frozen) return acc;
+        const r = bellRound.prices[s] / checkpoint.prices[s] - 1;
+        return Number.isFinite(r) ? acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100 : acc;
+      }, 0);
+    }
+    if (!live) return 0;
     return ASSET_ORDER.reduce((acc, s, i) => {
       if (s === frozen) return acc;
       const r = marketRatio(checkpointMarket, s) - 1;
       return acc + ((myWeights[i] * Number(match.multipliers[i])) / 20) * r * 100;
     }, 0);
-  }, [live, pyth, checkpoint, checkpointMarket, myWeights, match.multipliers, frozen, now < startAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, pyth, checkpoint, checkpointId, bellRound, checkpointMarket, myWeights, match.multipliers, frozen, now < startAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const my = left > 0 ? checkpointScore + segment : checkpointScore + segment;
 
   // % move of every asset since the duel started (public market data)
@@ -358,11 +384,12 @@ export function useLiveDuel({
   const ended = useRef(false);
   useEffect(() => {
     // at the bell: the result screen takes over (with this score) while the chain settles
-    if (!ended.current && (Number(match.status) >= MatchStatus.Settled || left === 0)) {
+    // (a few seconds after the bell at most, so the score handed over is measured on the bell's round)
+    if (!ended.current && (Number(match.status) >= MatchStatus.Settled || (left === 0 && (bellRound || now >= endAt + 6)))) {
       ended.current = true;
       onEnd({ myScore: my, oppScore: NaN, myBasket });
     }
-  }, [match.status, left, my, myBasket, onEnd]);
+  }, [match.status, left, my, myBasket, onEnd, bellRound, now, endAt]);
 
   // ---------------------------------------------------------------- rebalance
   const [editing, setEditing] = useState(false);
