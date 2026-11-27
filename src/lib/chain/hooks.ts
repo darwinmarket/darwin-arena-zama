@@ -202,12 +202,34 @@ export function useOnChainProfile(address?: string) {
 
 // ---------------------------------------------------------------- matches
 
+/**
+ * A match only moves forward. The public RPC is load-balanced and a node a block or two behind can
+ * answer with an older state (seen on Sepolia: a draft under way read back as not joined yet, and
+ * the play page flashed back to the lobby for 3 s while recording the demo). Such a read is
+ * dropped and the newer state kept.
+ */
+function matchIsBehind(next: arena.OnChainMatch, prev: arena.OnChainMatch) {
+  const n = (m: arena.OnChainMatch) => [
+    Number(m.status),
+    Number(m.mutationsRevealed),
+    Number(m.mutationsApplied),
+    Number(m.rebalances[0]) + Number(m.rebalances[1]),
+    Number(m.submitted[0]) + Number(m.submitted[1]),
+    Number(m.lastRoundId),
+  ];
+  const a = n(next);
+  const b = n(prev);
+  return a.some((v, i) => v < b[i]);
+}
+
 export function useMatch(id: bigint | null, interval = 3000) {
   return useQuery({
     queryKey: ["match", id?.toString()],
     queryFn: () => arena.getMatch(id!),
     enabled: id !== null && id > 0n,
     refetchInterval: interval,
+    structuralSharing: (prev: unknown, next: unknown) =>
+      prev && next && matchIsBehind(next as arena.OnChainMatch, prev as arena.OnChainMatch) ? prev : next,
   });
 }
 
