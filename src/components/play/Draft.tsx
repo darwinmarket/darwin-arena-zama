@@ -1,6 +1,6 @@
 "use client";
 
-// Step 2: the draft. Build a basket of 3 to 5 confidential tokens, weights in 5 % steps, total
+// Step 2: the draft. Build a basket of 2 to 6 confidential tokens, weights in 5 % steps, total
 // 100 %. "Lock basket" encrypts the six weights in the browser (Zama relayer SDK) and submits
 // them with an input proof: the rival never sees them. The contract checks the rules on the
 // ciphertexts (FHE) without learning the basket.
@@ -16,8 +16,8 @@ import { ASSETS, DRAFT_SECONDS } from "@/lib/mock";
 import { formatPrice, sparkline, TOKEN_CLASSES, TOKENS, type TokenClass } from "@/lib/tokens";
 import type { Asset, BasketLeg } from "@/lib/types";
 
-const MIN_LEGS = 3;
-const MAX_LEGS = 5;
+const MIN_LEGS = 2;
+const MAX_LEGS = 6;
 const STEP = 5;
 
 /** Répartit 100 % en pas de 5 entre n actifs (les premiers prennent le reste). */
@@ -103,7 +103,7 @@ export function Draft({
 
   // No forfeit by the clock: the delegate key locks without a prompt, so AUTO_LOCK seconds before
   // the end the basket is locked as it stands (completed to a valid one if needed: equal weights
-  // over the picks, or a balanced default when fewer than three are picked).
+  // over the picks, or a balanced default when fewer than two are picked).
   const autoTried = useRef(false);
   useEffect(() => {
     if (locked || stage !== null || autoTried.current || left === 0 || left > AUTO_LOCK) return;
@@ -173,7 +173,7 @@ export function Draft({
           </button>
         }
       >
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {Array.from({ length: MAX_LEGS }, (_, i) => {
             const leg = legs[i];
             return leg ? (

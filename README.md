@@ -23,11 +23,11 @@ upcoming mutations, stakes and balances.
 
 | Contract | Address | |
 | --- | --- | --- |
-| `DarwinArena` | [`0x418dd11aC7CeB51ae9D5ea2aD3b91901B06aBF20`](https://sepolia.etherscan.io/address/0x418dd11aC7CeB51ae9D5ea2aD3b91901B06aBF20) | the game |
+| `DarwinArena` | [`0x34289d4d62212EAc2910A1613d57269287fDe22B`](https://sepolia.etherscan.io/address/0x34289d4d62212EAc2910A1613d57269287fDe22B) | the game |
 | `ArenaPriceOracle` | [`0x399Deaef29FD65be8b8a229F23E9b5918a5557a6`](https://sepolia.etherscan.io/address/0x399Deaef29FD65be8b8a229F23E9b5918a5557a6) | round-based price feed: Pyth-verified rounds + bounded fallback |
 | Pyth (Sepolia) | [`0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`](https://sepolia.etherscan.io/address/0xDd24F84d36BF92C65F92307595335bdFab5Bbd21) | verifies the Hermes updates (Wormhole) |
 | `ArenaFaucet` | [`0x578e16Dd9D005bF797771990E5feFD932901717f`](https://sepolia.etherscan.io/address/0x578e16Dd9D005bF797771990E5feFD932901717f) | one-click test stake: a confidential transfer out of a ready encrypted cUSDCMock reserve (10M, refills itself) |
-| `BasketMinter` | [`0x2AbA50B2EE67AD20e378bBC46C4D7c8a3F532aA7`](https://sepolia.etherscan.io/address/0x2AbA50B2EE67AD20e378bBC46C4D7c8a3F532aA7) | winners mint their basket as confidential tokens |
+| `BasketMinter` | [`0xCEe13Bc1D1fd050e1093a335A3330DED222BF84f`](https://sepolia.etherscan.io/address/0xCEe13Bc1D1fd050e1093a335A3330DED222BF84f) | winners mint their basket as confidential tokens |
 | Stake token: Zama `cUSDCMock` | [`0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639`](https://sepolia.etherscan.io/address/0x7c5BF43B851c1dff1a4feE8dB225b87f2C223639) | Zama's official confidential USDC (mock) |
 | Zama Wrappers Registry | [`0x2f0750Bbb0A246059d80e94c454586a7F27a128e`](https://sepolia.etherscan.io/address/0x2f0750Bbb0A246059d80e94c454586a7F27a128e) | source of truth for confidential tokens |
 
@@ -63,7 +63,7 @@ PENDLE 18 decimals) and a capped public `mint`, wrapped by the same OpenZeppelin
    approval) that names a key in your browser as your delegate for the match. That key then locks
    your encrypted basket, rebalances and decrypts your own score with no wallet prompt. The
    practice bot takes the other seat in the same block (a human already waiting is joined instead).
-4. **Draft** (90 s): pick 3 to 5 tokens, weights in 5 % steps summing to 100 %, **Encrypt & lock**.
+4. **Draft** (90 s): pick 2 to 6 tokens, weights in 5 % steps summing to 100 %, **Encrypt & lock**.
 5. **Race** (1 min, after a 15 s starting grid): your score is computed live; the rival's stays
    *Encrypted*. The three mutations were drawn encrypted when the match was made and become
    publicly decryptable when both baskets lock: the Zama KMS decrypts them during the grid, they
@@ -88,7 +88,7 @@ proof, draft timeouts. The ops keeper and bot are optional conveniences.
 | What | Why it must be private | How (FHEVM) |
 | --- | --- | --- |
 | **Baskets** | A visible basket is copied or counter-picked; the draft becomes "who submits last". | Six `externalEuint8` weights per player with an input proof (`FHE.fromExternal`), stored as `euint32`, ACL: contract + owner only. Never decrypted for anyone else, not even after the duel. |
-| **Draft rules** | Rejecting an invalid basket would leak information about it. | Validity (sum = 20 units of 5 %, 3 to 5 non-zero legs) is computed on ciphertexts (`FHE.add`, `FHE.ne`, `FHE.eq`, `FHE.ge/le`, `FHE.and`) into an encrypted flag. An invalid basket loses at settlement; nobody learns it during the duel. |
+| **Draft rules** | Rejecting an invalid basket would leak information about it. | Validity (sum = 20 units of 5 %, 2 to 6 non-zero legs) is computed on ciphertexts (`FHE.add`, `FHE.ne`, `FHE.eq`, `FHE.ge/le`, `FHE.and`) into an encrypted flag. An invalid basket loses at settlement; nobody learns it during the duel. |
 | **Rebalances** | Seeing the new weights reveals the strategy shift. | A rebalance is a fresh encrypted basket; validity checked in FHE; an invalid one is silently ignored with `FHE.select`. The rival only sees *that* a rebalance happened. A frozen asset's weight is pinned on ciphertexts. |
 | **Scores** | Live scores plus public prices let you solve for the rival's weights. | Encrypted accumulators `pos` / `neg` per player (`FHE.mul` encrypted weight x public return, `FHE.add`). Two unsigned accumulators avoid signed FHE arithmetic: `score = pos - neg`. Owner-decryptable only. |
 | **Who leads** | A coarse signal keeps the duel tense without leaking margins. | At each mutation, an encrypted comparison `posA + negB > posB + negA` produces a lead code (`FHE.gt`, `FHE.select`) made publicly decryptable: one of {A, B, tie}, three times per duel. |
@@ -153,7 +153,7 @@ public underlyings and wrapping them into Zama's confidential tokens (`ops: npm 
 
 - Tables: 1, 5 or 20 cUSDC. Winner takes 2 x stake x 95 % (5 % to the treasury). Draw: refund.
   Unfunded seat: void, refunds. Missing basket at the end of the draft: forfeit.
-- Basket: 3 to 5 assets, weights in 5 % steps (units of 5 %, 20 units = 100 %).
+- Basket: 2 to 6 assets, weights in 5 % steps (units of 5 %, 20 units = 100 %).
 - Score: for each segment between checkpoints, `sum(weight_units x multiplier x return_ppm)`,
   return clamped to +/-20 % per segment; percent = score / 200 000. Checkpoints happen at
   mutations, rebalances and settlement.

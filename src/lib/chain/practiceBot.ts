@@ -181,9 +181,9 @@ export function prewarmArena(): Promise<void> {
 export const isPracticeBot = (address: string) =>
   typeof window !== "undefined" && !!localStorage.getItem(KEY) && privateKeyToAccount(localStorage.getItem(KEY) as Hex).address.toLowerCase() === address.toLowerCase();
 
-/** Random valid basket: 3 to 5 legs, 20 units of 5 %, every leg at least 5 %. */
+/** Random valid basket: 2 to 6 legs, 20 units of 5 %, every leg at least 5 %. */
 export function randomBasket(): number[] {
-  const legs = 3 + Math.floor(Math.random() * 3);
+  const legs = 2 + Math.floor(Math.random() * 5);
   const assets = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5).slice(0, legs);
   const w = [0, 0, 0, 0, 0, 0];
   for (const a of assets) w[a] = 1;
