@@ -191,9 +191,19 @@ export async function submitBasket(id: bigint, user: Hex, weights: number[]) {
   return send({ ...arena, functionName: "submitBasket", args: [id, handles, proof] });
 }
 
+// a rebalance bounced by a due mutation is sent again with the same ciphertexts (the input proof
+// is bound to the contract and the sender, not to a nonce): no second 6 s encryption
+const rebalanceInputs = new Map<string, ReturnType<typeof encryptBasket>>();
 export async function rebalance(id: bigint, user: Hex, weights: number[]) {
   const d = await delegateOf(id);
-  const { handles, proof } = await encryptBasket(d ?? user, weights);
+  const k = `${id}:${d ?? user}:${weights.join(",")}`;
+  let enc = rebalanceInputs.get(k);
+  if (!enc) {
+    enc = encryptBasket(d ?? user, weights);
+    enc.catch(() => rebalanceInputs.delete(k));
+    rebalanceInputs.set(k, enc);
+  }
+  const { handles, proof } = await enc;
   if (d) return delegateWrite(arena, "rebalance", [id, handles, proof]);
   return send({ ...arena, functionName: "rebalance", args: [id, handles, proof] });
 }

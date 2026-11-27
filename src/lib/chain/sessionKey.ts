@@ -1,7 +1,7 @@
 "use client";
 
-// Keys that live in this browser, each sending its transactions through its own queue: one at a
-// time, with a locally tracked nonce, so nothing races for a nonce. Nonce clashes (e.g. a second
+// Keys that live in this browser, each sending its transactions through its own queue: sent one
+// at a time, with a locally tracked nonce, so nothing races for a nonce (mined in parallel). Nonce clashes (e.g. a second
 // tab using the same key) and RPC hiccups are retried invisibly.
 //
 //  - the session key: the practice bot's seat and the autopilot (permissionless keeper duties,
@@ -77,9 +77,7 @@ function browserKey(storageKey: string) {
           const fees = { maxPriorityFeePerGas: TIP, maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + TIP };
           const hash = await c.wallet.writeContract({ ...(req as object), gas, nonce, ...fees } as never);
           nextNonce = nonce + 1;
-          const receipt = await c.pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
-          if (receipt.status !== "success") throw new Error(`${functionName} reverted`);
-          return receipt;
+          return { c, hash };
         } catch (e) {
           nextNonce = null; // resync from the chain
           const msg = `${(e as Error).message ?? ""}`;
@@ -91,8 +89,23 @@ function browserKey(storageKey: string) {
         }
       }
     };
-    return new Promise<Awaited<ReturnType<typeof run>>>((resolve, reject) => {
-      const job = { run: () => run().then(resolve, reject), urgent };
+    // The queue is held only until the transaction is sent (its nonce taken), not until it is
+    // mined: a due mutation no longer waits a whole block behind a price push in flight (match 24:
+    // a mutation landed 27 s late and the player's rebalance bounced on it meanwhile).
+    const mined = async ({ c, hash }: Awaited<ReturnType<typeof run>>) => {
+      const receipt = await c.pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
+      if (receipt.status !== "success") throw new Error(`${functionName} reverted`);
+      return receipt;
+    };
+    return new Promise<Awaited<ReturnType<typeof mined>>>((resolve, reject) => {
+      const job = {
+        run: () =>
+          run().then(
+            (sent) => void mined(sent).then(resolve, reject),
+            reject,
+          ),
+        urgent,
+      };
       if (urgent) waiting.splice(waiting.filter((j) => j.urgent).length, 0, job);
       else waiting.push(job);
       void pump();
