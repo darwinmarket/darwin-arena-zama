@@ -182,16 +182,28 @@ export function useLiveDuel({
   useEffect(() => {
     setMyWeights((w) => (w.some((x) => x > 0) ? w : toWeights(localBasket())));
   }, [basket]); // eslint-disable-line react-hooks/exhaustive-deps
+  // handles last decrypted, and the rebalance count they reflect: a rebalance always writes new
+  // ciphertexts, so the same handles after a new rebalance mean a lagging RPC node, read again
+  const seenWeights = useRef<{ key: string; rebalances: number } | null>(null);
   useEffect(() => {
     if (!address) return;
     let cancelled = false;
     (async () => {
-      const handles = await weightHandles(matchId, address);
-      // a lagging RPC node can still answer with the pre-lock (zero) handles: they decrypt to an
-      // empty basket, which must not replace the one locked in this tab
-      if (handles.every((h) => ZERO_HANDLE.test(h))) return;
-      const values = await decrypt(handles.map((h) => ({ handle: h, contract: ADDRESSES.DarwinArena })));
-      if (!cancelled && values.some((v) => v > 0n)) setMyWeights(values.map(Number));
+      for (let attempt = 0; attempt < 8 && !cancelled; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 2500));
+        const handles = await weightHandles(matchId, address);
+        // a lagging RPC node can still answer with the pre-lock (zero) handles: they decrypt to an
+        // empty basket, which must not replace the one locked in this tab
+        if (handles.every((h) => ZERO_HANDLE.test(h))) continue;
+        const key = handles.join(",");
+        const seen = seenWeights.current;
+        if (seen && seen.key === key && myRebalances > seen.rebalances) continue;
+        const values = await decrypt(handles.map((h) => ({ handle: h, contract: ADDRESSES.DarwinArena })));
+        if (cancelled || !values.some((v) => v > 0n)) continue;
+        seenWeights.current = { key, rebalances: myRebalances };
+        setMyWeights(values.map(Number));
+        return;
+      }
     })().catch(() => {});
     return () => {
       cancelled = true;
@@ -352,6 +364,7 @@ export function useLiveDuel({
     setRebalancing("Encrypting your new weights…");
     try {
       await rebalanceTx(matchId, address, toWeights(legs));
+      setMyWeights(toWeights(legs)); // mined: show it now, the chain's copy is decrypted next
     } catch (e) {
       // signed too late: the mutation became due first. Keep the basket and send it right after.
       if (/MutationPending/.test(String((e as Error).message ?? "")) || friendlyError(e) === "A mutation is resolving on chain, try again in a few seconds") {
