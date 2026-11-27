@@ -44,7 +44,8 @@ export function Lobby({
   const [countdown, setCountdown] = useState(3);
 
   const status = match ? Number(match.status) : MatchStatus.None;
-  const searching = status === MatchStatus.Open || pending !== null;
+  // still searching while our new match is not readable yet (its id is known, its state is not)
+  const searching = status === MatchStatus.Open || pending !== null || (matchId != null && !match);
   const found = status === MatchStatus.Drafting || status === MatchStatus.Live;
   const rivalAddress = match && address ? (match.players[0] === address ? match.players[1] : match.players[0]) : undefined;
   const { data: rivalProfile } = useOnChainProfile(found ? rivalAddress : undefined);
