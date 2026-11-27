@@ -35,6 +35,8 @@ export const ADDRESSES: Deployment = all[String(CHAIN.id)] ?? {
 /** On-chain asset order (index of each encrypted weight): the Zama confidential tokens. */
 export const ASSET_ORDER = ASSET_SYMBOLS;
 export const PRICE_DECIMALS = 10;
+/** DarwinArena.START_MAX_AGE: an older round is not taken as a race's start price. */
+export const START_MAX_AGE = 30;
 export const USDC_DECIMALS = 6;
 /** Table index on chain -> stake in USDC, as in the lobby. */
 export const TABLE_STAKES = [1, 5, 20] as const;
