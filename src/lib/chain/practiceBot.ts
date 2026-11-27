@@ -104,14 +104,16 @@ export function practiceBot() {
     },
 
     /** Encrypts a random valid basket in the browser and submits it with its input proof. */
+    // basket and rebalance jump the autopilot's price pushes: behind them, the bot's lock landed
+    // 60 s into a 90 s draft (match 23)
     async submit(id: bigint) {
       const { handles, proof } = await encryptBasket(account.address, randomBasket());
-      await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "submitBasket", [id, handles, proof]);
+      await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "submitBasket", [id, handles, proof], undefined, true);
     },
 
     async rebalance(id: bigint) {
       const { handles, proof } = await encryptBasket(account.address, randomBasket());
-      await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "rebalance", [id, handles, proof]);
+      await write(ADDRESSES.DarwinArena, DarwinArenaAbi, "rebalance", [id, handles, proof], undefined, true);
     },
 
     async status(id: bigint) {
