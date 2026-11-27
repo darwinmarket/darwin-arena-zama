@@ -3,7 +3,7 @@
 // The game flow: Lobby -> Draft -> Race -> Podium, driven by the on-chain match status.
 // A reload resumes the player's match in progress.
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GiSteeringWheel } from "react-icons/gi";
 import { Draft } from "@/components/play/Draft";
 import { type DuelOutcome } from "@/components/play/Duel";
@@ -33,9 +33,11 @@ export default function PlayPage() {
   // keeper duties nobody did in time + the practice bot's seat, from this browser
   const autopilot = useAutopilot(matchId, match, timing);
 
-  // Resume a match in progress after a reload
+  // Resume a match in progress after a reload. Not the match just left with "Race again": the
+  // cached answer (or a lagging node) still names it, which sent the player back to its podium.
+  const left = useRef(new Set<bigint>());
   useEffect(() => {
-    if (matchId === null && active.data) {
+    if (matchId === null && active.data && !left.current.has(active.data)) {
       setMatchId(active.data);
       setIntroDone(true);
       const saved = sessionStorage.getItem(`darwin-arena:basket:${active.data}`);
@@ -62,12 +64,13 @@ export default function PlayPage() {
             : "result";
 
   const reset = useCallback(() => {
+    if (matchId !== null) left.current.add(matchId);
     setMatchId(null);
     setIntroDone(false);
     setBasket([]);
     setOutcome(null);
     active.refetch();
-  }, [active]);
+  }, [active, matchId]);
 
   const stake = match ? STAKES[match.table] : 5;
 
