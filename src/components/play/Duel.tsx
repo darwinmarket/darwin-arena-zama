@@ -357,6 +357,11 @@ export function useLiveDuel({
   const [rebalanceError, setRebalanceError] = useState<string | null>(null);
   // A rebalance prepared while a mutation resolves is queued and sent as soon as it lands.
   const [queued, setQueued] = useState<BasketLeg[] | null>(null);
+  // a rebalance bounced by a due mutation waits until that mutation has landed (resending at once
+  // bounced again and again, re-encrypting each time: ~30 s of "Encrypting…" in match 24)
+  const [queuedBehind, setQueuedBehind] = useState<number | null>(null);
+  const appliedRef = useRef(applied);
+  appliedRef.current = applied;
   const canEdit = myRebalances < MAX_REBALANCES && windowLeft > 0 && !rebalancing && !queued;
   const sendRebalance = async (legs: BasketLeg[]) => {
     if (!address) return;
@@ -368,6 +373,7 @@ export function useLiveDuel({
     } catch (e) {
       // signed too late: the mutation became due first. Keep the basket and send it right after.
       if (/MutationPending/.test(String((e as Error).message ?? "")) || friendlyError(e) === "A mutation is resolving on chain, try again in a few seconds") {
+        setQueuedBehind(appliedRef.current);
         setQueued(legs);
         return;
       }
@@ -384,10 +390,12 @@ export function useLiveDuel({
   useEffect(() => {
     if (!queued || pendingMutation || rebalancing) return;
     if (left === 0) return setQueued(null);
+    if (queuedBehind !== null && applied <= queuedBehind) return;
     const legs = queued;
     setQueued(null);
+    setQueuedBehind(null);
     void sendRebalance(legs);
-  }, [queued, pendingMutation, rebalancing, left]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [queued, queuedBehind, applied, pendingMutation, rebalancing, left]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return {
     me,

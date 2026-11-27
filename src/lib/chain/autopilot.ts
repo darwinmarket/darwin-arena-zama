@@ -178,6 +178,7 @@ export function useAutopilot(
 ) {
   const [status, setStatus] = useState<string | null>(null);
   const busy = useRef(false);
+  const pushing = useRef(false); // a price round in flight
   // duties already done from this browser, keyed by the match state they were done in: the match
   // is polled every few seconds, so a stale copy must not trigger the same duty twice (a repeated
   // applyMutation costs a 30 s KMS round trip and blocks the price pushes behind it)
@@ -240,9 +241,16 @@ export function useAutopilot(
         const sendAt = nextApplied < 3 ? sendTimeFor(Number(match.startAt) + timing.offsets[nextApplied], slotTs) : Infinity;
         const mutationSoon = s === MatchStatus.Live && now < sendAt && now + 12 > sendAt;
         if (!mutationSoon && (s === MatchStatus.Open || s === MatchStatus.Drafting || s === MatchStatus.Live)) {
-          const stale = s === MatchStatus.Live ? PRICE_STALE_LIVE : PRICE_STALE;
-          const pushed = await pushPricesIfStale(Math.floor(Date.now() / 1000), stale).catch(() => null);
-          if (pushed) setStatus(pushed === "pyth" ? "Autopilot: pushed a Pyth price round" : "Autopilot: pushed a public price round");
+          // not awaited: the next tick must be free to send a due mutation while this one mines
+          if (!pushing.current) {
+            pushing.current = true;
+            const stale = s === MatchStatus.Live ? PRICE_STALE_LIVE : PRICE_STALE;
+            void pushPricesIfStale(Math.floor(Date.now() / 1000), stale)
+              .catch(() => null)
+              .finally(() => {
+                pushing.current = false;
+              });
+          }
         }
         setStatus(null);
       } catch (e) {

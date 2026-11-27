@@ -132,7 +132,9 @@ export function RaceDuel({
   const over = phase === "done" || left === 0;
   const rebalancesLeft = MAX_REBALANCES - d.myRebalances;
   const hint = d.queued
-    ? "Queued: sent at the green light"
+    ? d.pendingMutation
+      ? "Queued: sent at the green light"
+      : "Queued: sent as soon as the mutation lands"
     : rebalancesLeft <= 0
       ? "No rebalance left: ride it out"
       : d.pendingMutation
