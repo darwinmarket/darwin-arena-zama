@@ -59,6 +59,8 @@ export interface FeedItem {
 export type Lead = "me" | "rival" | "even" | null;
 
 /** Six on-chain weights (units of 5 %) -> legs in percent. */
+const ZERO_HANDLE = /^0x0+$/;
+
 export const toLegs = (w: number[]): BasketLeg[] =>
   ASSET_ORDER.map((symbol, i) => ({ symbol, weight: w[i] * 5 })).filter((l) => l.weight > 0);
 
@@ -185,8 +187,11 @@ export function useLiveDuel({
     let cancelled = false;
     (async () => {
       const handles = await weightHandles(matchId, address);
+      // a lagging RPC node can still answer with the pre-lock (zero) handles: they decrypt to an
+      // empty basket, which must not replace the one locked in this tab
+      if (handles.every((h) => ZERO_HANDLE.test(h))) return;
       const values = await decrypt(handles.map((h) => ({ handle: h, contract: ADDRESSES.DarwinArena })));
-      if (!cancelled) setMyWeights(values.map(Number));
+      if (!cancelled && values.some((v) => v > 0n)) setMyWeights(values.map(Number));
     })().catch(() => {});
     return () => {
       cancelled = true;
@@ -203,6 +208,7 @@ export function useLiveDuel({
     let cancelled = false;
     (async () => {
       const [pos, neg] = await scoreHandles(matchId, address);
+      if (ZERO_HANDLE.test(pos) && ZERO_HANDLE.test(neg)) return; // stale read: keep the last score
       const [p, n] = await decrypt([
         { handle: pos, contract: ADDRESSES.DarwinArena },
         { handle: neg, contract: ADDRESSES.DarwinArena },
