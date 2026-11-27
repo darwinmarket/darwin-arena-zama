@@ -126,20 +126,31 @@ async function send(request: WriteRequest, onBroadcast?: () => void, minGas = 0n
  * +1000 test cUSDC (no limit, click as often as you like): the browser's delegate key claims for the player (no wallet prompt) when it has
  * gas, otherwise the player's wallet claims.
  */
+const DELEGATE_MIN_GAS = 300_000_000_000_000n; // 0.0003 ETH: a few duel transactions
+
+/**
+ * Makes sure the delegate key can pay for its next transaction: asks the site's drip again if it
+ * runs low (a drip can fail, e.g. two keys funded at once) and waits for the gas to land. Without
+ * it, a lock or a rebalance from an unfunded key fails and the draft times out.
+ */
+export async function ensureDelegateGas(waitMs = 30_000): Promise<boolean> {
+  const d = delegateClients(true);
+  if (!d) return false;
+  const until = Date.now() + waitMs;
+  for (let i = 0; ; i++) {
+    if ((await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) > DELEGATE_MIN_GAS) return true;
+    if (Date.now() > until) return false;
+    if (i % 5 === 0)
+      void fetch(asset("/api/gas"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: d.account.address }) }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+
 export async function faucet() {
   const player = getAccount(wagmiConfig).address;
-  const d = delegateClients(true);
-  if (player && d) {
-    // a click right after connecting: the key's gas drip is still a block away. Wait for it (a
-    // few seconds) instead of asking the player to sign the claim themselves.
-    for (let i = 0; i < 12; i++) {
-      if ((await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) > 300_000_000_000_000n)
-        return delegateWrite(faucetContract, "claimFor", [player]);
-      if (i === 0)
-        void fetch(asset("/api/gas"), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: d.account.address }) }).catch(() => {});
-      await new Promise((r) => setTimeout(r, 1500));
-    }
-  }
+  // a click right after connecting: the key's gas drip is still a block away. Wait for it instead
+  // of asking the player to sign the claim themselves.
+  if (player && (await ensureDelegateGas(20_000))) return delegateWrite(faucetContract, "claimFor", [player]);
   return send({ ...faucetContract, functionName: "claim" });
 }
 
@@ -196,7 +207,7 @@ export async function cancelMatch(id: bigint) {
 /** Locks the basket: sent by the delegate key (no prompt), or by the wallet for an older seat. */
 export async function submitBasket(id: bigint, user: Hex, weights: number[]) {
   const d = await delegateOf(id);
-  const { handles, proof } = await encryptBasket(d ?? user, weights);
+  const [{ handles, proof }] = await Promise.all([encryptBasket(d ?? user, weights), d ? ensureDelegateGas() : null]);
   if (d) return delegateWrite(arena, "submitBasket", [id, handles, proof]);
   return send({ ...arena, functionName: "submitBasket", args: [id, handles, proof] });
 }
@@ -213,7 +224,7 @@ export async function rebalance(id: bigint, user: Hex, weights: number[]) {
     enc.catch(() => rebalanceInputs.delete(k));
     rebalanceInputs.set(k, enc);
   }
-  const { handles, proof } = await enc;
+  const [{ handles, proof }] = await Promise.all([enc, d ? ensureDelegateGas(10_000) : null]);
   if (d) return delegateWrite(arena, "rebalance", [id, handles, proof]);
   return send({ ...arena, functionName: "rebalance", args: [id, handles, proof] });
 }

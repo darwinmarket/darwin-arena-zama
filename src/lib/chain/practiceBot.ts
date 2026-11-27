@@ -171,7 +171,9 @@ export function prewarmArena(): Promise<void> {
     const delegate = (async () => {
       if (d && (await d.pub.getBalance({ address: d.account.address }).catch(() => 0n)) < MIN_GAS) await dripGas(d.account.address);
     })();
-    await Promise.all([delegate.catch(() => {}), warmPracticeBot().catch(() => false)]);
+    // one drip request after the other: two at once raced for the drip key's nonce
+    await delegate.catch(() => {});
+    await warmPracticeBot().catch(() => false);
   })().finally(() => {
     arenaWarm = null;
   });
