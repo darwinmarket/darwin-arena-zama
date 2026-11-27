@@ -93,7 +93,11 @@ export function useLiveDuel({
   const startId = idleStart ? match.startRoundId + 1n : match.startRoundId;
   const { data: freshStart } = useRoundPrices(idleStart ? startId : undefined);
   const start = idleStart ? freshStart : startRound;
-  const checkpointId = match.lastRoundId > startId ? match.lastRoundId : startId;
+  // the live part is measured from the round of the score decrypted so far, not from the match's
+  // latest checkpoint: decrypting a new checkpoint takes seconds, and measuring from it before its
+  // score is known drops the moves in between (seen at the bell, right after the last mutation)
+  const [checkpointState, setCheckpointState] = useState<{ score: number; round: bigint | null }>({ score: 0, round: null });
+  const checkpointId = checkpointState.round !== null && checkpointState.round > startId ? checkpointState.round : startId;
   const { data: checkpoint } = useRoundPrices(checkpointId);
   const { data: oracleStatus } = useOracleStatus();
   // market prices at the checkpoint and at the start: the live part of the score and the per-asset
@@ -222,7 +226,7 @@ export function useLiveDuel({
   // ---------------------------------------------------------------- my score
   // On-chain checkpoint (decrypted) + the current segment estimated from live prices, exactly the
   // contract's formula: sum(weight x multiplier x return), frozen asset excluded.
-  const [checkpointScore, setCheckpointScore] = useState(0);
+  const checkpointScore = checkpointState.score;
   useEffect(() => {
     if (!address) return;
     let cancelled = false;
@@ -237,7 +241,7 @@ export function useLiveDuel({
           { handle: pos, contract: ADDRESSES.DarwinArena },
           { handle: neg, contract: ADDRESSES.DarwinArena },
         ]);
-        if (!cancelled) setCheckpointScore(Number(p - n) / SCORE_PERCENT_DIVISOR);
+        if (!cancelled) setCheckpointState({ score: Number(p - n) / SCORE_PERCENT_DIVISOR, round: m.lastRoundId });
         return;
       }
     })().catch(() => {});
